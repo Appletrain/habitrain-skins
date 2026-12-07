@@ -1,0 +1,13 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "habitrain_skins:spring_hat",
+      "required": false
+    },
+    {
+      "id": "habitrain_skins:traffic_cone",
+      "required": false
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "item.usp_s.shoot": {
+    "subtitle": "subtitles.habitrain_skins.usp_s.shoot",
+    "sounds": [
+      {
+        "name": "habitrain_skins:item/usp_s_shoot",
+        "stream": false
+      }
+    ]
+  },
+  "item.usp_s.shoot_3p": {
+    "subtitle": "subtitles.habitrain_skins.usp_s.shoot",
+    "sounds": [
+      {
+        "name": "habitrain_skins:item/usp_s_shoot_3p",
+        "stream": false
+      }
+    ]
+  },
+  "item.deagle.shoot": {
+    "subtitle": "subtitles.habitrain_skins.deagle.shoot",
+    "sounds": [
+      {
+        "name": "habitrain_skins:item/deagle_shoot",
+        "stream": false
+      }
+    ]
+  },
+  "item.deagle.shoot_3p": {
+    "subtitle": "subtitles.habitrain_skins.deagle.shoot",
+    "sounds": [
+      {
+        "name": "habitrain_skins:item/deagle_shoot_3p",
+        "stream": false
+      }
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.tree.ClassNode
+import org.objectweb.asm.tree.MethodInsnNode
+
+initscript {
+    repositories { mavenCentral() }
+    dependencies { classpath "org.ow2.asm:asm-tree:9.9" }
+}
+
+allprojects {
+    afterEvaluate { project ->
+        tasks.register("verifyPistolMixinOrder") {
+            doLast {
+                def exported = file("build/client-smoke-run/.mixin.out/class")
+                def readClass = { String name ->
+                    def node = new ClassNode()
+                    new ClassReader(new File(exported, name + ".class").bytes).accept(node, 0)
+                    node
+                }
+                def hands = readClass("net/minecraft/client/renderer/ItemInHandRenderer")
+                assert hands.methods.any { it.name.contains('uspHand') }
+                def owner = readClass("net/minecraft/client/renderer/entity/ItemRenderer")
+                assert owner.methods.any { it.name.contains('wandOwner') }
+
+                def listener = readClass("net/minecraft/client/multiplayer/ClientCommonPacketListenerImpl")
+                def receive = listener.methods.find { it.name == "handleCustomPayload" && it.desc.contains("ClientboundCustomPayloadPacket;") }
+                def handlers = receive.instructions.toArray().findAll { it instanceof MethodInsnNode }*.name
+                def shot = handlers.findIndexOf { it.contains('habitrain_skins$shot') }
+                def fabric = handlers.findIndexOf { it.contains('onCustomPayload') }
+                assert shot >= 0 && fabric > shot
+                logger.lifecycle("PISTOL_ORDER_OK: imported hand renderer and owner scope; shot observer -> Fabric receiver")
+            }
+        }
+    }
+}

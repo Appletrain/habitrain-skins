@@ -1,0 +1,5 @@
+{
+  "format": 1,
+  "channels": ["knife.x", "knife.y", "knife.z", "knife.rx", "knife.ry", "knife.rz", "support.x", "support.y", "support.z", "support.rx", "support.ry", "support.rz", "wrist.z", "wrist.x", "wrist.y", "body.yaw", "body.pitch", "body.freeArm"],
+  "tracks": {}
+}

@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "habitrain_skins_smoke",
+  "version": "1.0.0",
+  "name": "MCS2 Knife Visual Smoke",
+  "environment": "client",
+  "entrypoints": { "client": ["com.mike.habitrainskins.test.McsKnifeSmoke"] }
+}

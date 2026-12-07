@@ -1,0 +1,20 @@
+// Development-only client. Usage: ./gradlew -I tools/workbench.gradle runClient --no-daemon --offline
+apply from: new File(gradle.startParameter.currentDir, 'tools/client-smoke.gradle')
+allprojects {
+    afterEvaluate {
+        sourceSets.smoke.java.setSrcDirs(['tools/workbench/java'])
+        sourceSets.smoke.resources.setSrcDirs(['tools/workbench/resources'])
+        loom.runs.client.runDir 'build/workbench-run'
+        loom.runs.client.vmArg "-Dhabitrain.workbench.project=${projectDir.absolutePath}"
+        if (project.hasProperty('workbenchSmoke')) loom.runs.client.vmArg '-Dhabitrain.workbench.smoke=true'
+        loom.runs.client.programArg '--width'
+        loom.runs.client.programArg '1440'
+        loom.runs.client.programArg '--height'
+        loom.runs.client.programArg '900'
+        sourceSets.test.java.srcDir 'tools/workbench/test'
+        sourceSets.test.compileClasspath += sourceSets.smoke.output
+        sourceSets.test.runtimeClasspath += sourceSets.smoke.output
+        tasks.named('compileTestJava') { dependsOn tasks.named('smokeClasses') }
+        tasks.named('stageTestRuntime') { from(sourceSets.smoke.output.classesDirs) { into('main') } }
+    }
+}

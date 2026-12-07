@@ -1,0 +1,13 @@
+// Disposable world. Usage: ./gradlew -I tools/awp-smoke.gradle runClient --no-daemon --offline
+apply from: new File(gradle.startParameter.currentDir, 'tools/client-smoke.gradle')
+allprojects {
+    afterEvaluate {
+        sourceSets.smoke.java.setSrcDirs(['tools/awp-smoke/java'])
+        sourceSets.smoke.resources.setSrcDirs(['tools/awp-smoke/resources'])
+        loom.runs.client.runDir 'build/awp-client-run'
+        loom.runs.client.programArg '--width'
+        loom.runs.client.programArg '1280'
+        loom.runs.client.programArg '--height'
+        loom.runs.client.programArg '800'
+    }
+}

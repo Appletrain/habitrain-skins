@@ -1,0 +1,37 @@
+# gradle
+.gradle/
+build/
+out/
+
+# fabric
+run/
+
+# python tooling
+__pycache__/
+*.py[cod]
+
+# logs
+*.log
+logs/
+
+# java
+hs_err_*.log
+replay_*.log
+*.hprof
+
+# idea / vscode
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+bin/
+
+# macos
+*.DS_Store
+
+# local dependency jars & backups
+libs/*.jar
+!libs/README.md
+libs/*.bak

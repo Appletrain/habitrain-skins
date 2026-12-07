@@ -1,0 +1,29 @@
+{
+  "required": false,
+  "package": "com.mike.habitrainskins.mixin.client",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "ElytraBackLayerMixin",
+    "ElytraBackCapeMixin",
+    "CustomHeadLayerMixin",
+    "HatEquipmentApiInvoker",
+    "UspItemInHandMixin",
+    "McsKnifeItemInHandMixin",
+    "UspVanillaFlashMixin",
+    "PistolSoundManagerMixin",
+    "PistolShotPayloadAccessor",
+    "PistolClientPacketListenerMixin",
+    "AstralItemRendererMixin",
+    "BaguetteItemRendererMixin",
+    "ClawCameraMixin",
+    "ClawFirstPersonViewMixin",
+    "FirstPersonBodyArmsMixin",
+    "FirstPersonBodyItemsMixin",
+    "FirstPersonBodyArmorMixin",
+    "SkinWardrobeScreenMixin",
+    "SkinAnimationBobMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

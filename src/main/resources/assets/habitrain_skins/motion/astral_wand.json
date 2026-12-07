@@ -1,0 +1,5 @@
+{
+  "format": 1,
+  "channels": ["arm.x", "arm.y", "arm.z", "wrist.pitch", "wrist.roll", "support.x", "support.y", "support.z", "support.weight", "shoulder.y", "shoulder.z", "body.yaw", "body.pitch", "camera.pitch", "camera.yaw"],
+  "tracks": {}
+}

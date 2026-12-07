@@ -1,0 +1,22 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "#starrailexpress:guns", "required": false },
+    { "id": "starrailexpress:revolver", "required": false },
+    { "id": "starrailexpress:standard_revolver", "required": false },
+    { "id": "starrailexpress:derringer", "required": false },
+    { "id": "wathe:revolver", "required": false },
+    { "id": "wathe:standard_revolver", "required": false },
+    { "id": "wathe:derringer", "required": false },
+    { "id": "trainmurdermystery:revolver", "required": false },
+    { "id": "trainmurdermystery:standard_revolver", "required": false },
+    { "id": "trainmurdermystery:derringer", "required": false },
+    { "id": "noellesroles:bandit_revolver", "required": false },
+    { "id": "noellesroles:once_revolver", "required": false },
+    { "id": "noellesroles:patroller_revolver", "required": false },
+    { "id": "noellesroles:sheriff_revolver", "required": false },
+    { "id": "noellesroles:fake_revolver", "required": false },
+    { "id": "noellesroles:executioner_gun", "required": false },
+    { "id": "noellesroles:zero_one_five_gun", "required": false }
+  ]
+}

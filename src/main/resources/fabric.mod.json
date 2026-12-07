@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "id": "habitrain_skins",
+  "version": "${version}",
+  "name": "哈比列车皮肤包",
+  "description": "哈比列车皮肤扩展包：原版鞘翅背部外观、法式硬通货 3D 法棍球棒、苍星织梦魔法棒刀皮、翠影爪刃 3D 爪子刀、事件视界手雷、物理弹簧帽、路障帽、USP-S 与沙漠之鹰枪皮。",
+  "authors": [
+    "HabiTrain"
+  ],
+  "contact": {
+    "homepage": "https://github.com/Appletrain/habitrain-skins",
+    "sources": "https://github.com/Appletrain/habitrain-skins.git"
+  },
+  "license": "MIT",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.mike.habitrainskins.HabitrainSkinsMod"
+    ],
+    "client": [
+      "com.mike.habitrainskins.client.HabitrainSkinsClient"
+    ],
+    "habitrain_lottery_skins": [
+      "com.mike.habitrainskins.HabitrainSkinsRegistrar"
+    ]
+  },
+  "mixins": [
+    "habitrain_skins.mixins.json",
+    {
+      "config": "habitrain_skins.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.18.1",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*",
+    "habitrain_lottery": ">=1.2.0",
+    "player-animator": ">=2.0.4"
+  },
+  "custom": {
+    "habitrain_lottery:skin_api": {
+      "version": 3,
+      "entrypoint": "habitrain_lottery_skins"
+    },
+    "habitrain_lottery:skin_effects": {
+      "version": 1,
+      "facade": "com.habitrain.lottery.api.skin.SkinEffects"
+    }
+  }
+}

@@ -1,0 +1,542 @@
+plugins {
+    id 'fabric-loom' version "${loom_version}"
+    id 'maven-publish'
+}
+
+version = project.mod_version
+group = project.maven_group
+
+base {
+    archivesName = project.archives_base_name
+}
+
+repositories {
+    mavenLocal()
+    def ghUser = providers.gradleProperty("gpr.user").orNull ?: System.getenv("GITHUB_ACTOR")
+    def ghToken = providers.gradleProperty("gpr.key").orNull ?: System.getenv("GITHUB_TOKEN")
+    if (ghUser && ghToken) {
+        maven {
+            name = "AppletrainLottery"
+            url = uri("https://maven.pkg.github.com/Appletrain/More-miscellaneous-modifications-for-the-Train")
+            credentials {
+                username = ghUser
+                password = ghToken
+            }
+            content { includeGroup "com.habitrain.lottery" }
+        }
+        maven {
+            name = "AppletrainSRE"
+            url = uri("https://maven.pkg.github.com/Appletrain/star-rail-express")
+            credentials {
+                username = ghUser
+                password = ghToken
+            }
+            content { includeGroup "org.agmas" }
+        }
+    }
+    maven { url "https://maven.fabricmc.net/" }
+    maven { url "https://maven.kosmx.dev/" }
+    maven { url "https://maven.shedaniel.me/" }
+    mavenCentral()
+    flatDir { dirs "libs" }
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${project.minecraft_version}"
+    mappings loom.officialMojangMappings()
+    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
+    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+    // 皮肤与特效 API 的唯一必需依赖。
+    // 1.1.52 起提供皮肤卡片文字 API，背部 API 包含装备同步和独立衣柜预览。
+    // 编译和运行时均使用这个版本（或兼容的更新版本）。
+    modImplementation("com.habitrain.lottery:habitrain_lottery:${project.lottery_version}") { transitive = false }
+    // Supply the optional upstream class hierarchy to Loom's production remapper.
+    // @Pseudo targets alone cannot map inherited vanilla methods without these classes.
+    compileOnly("org.agmas:star_rail_express:${project.sre_version}:dev") { transitive = false }
+    // Upstream hat display preferences implement Cloth Config's ConfigData.
+    modCompileOnly("me.shedaniel.cloth:cloth-config-fabric:15.0.140") { transitive = false }
+    // Same animation runtime as habitrain_core's MVP screen; Fabric deduplicates the nested mod.
+    include modImplementation("dev.kosmx.player-anim:player-animation-lib-fabric:2.0.4+1.21.1")
+
+    testImplementation "org.junit.jupiter:junit-jupiter:5.10.0"
+    testRuntimeOnly "org.junit.platform:junit-platform-launcher"
+
+    // MixinExtras（Mixin 的 @WrapOperation 等增强注入器）。Fabric Loader 0.15+ 已经把
+    // 它作为嵌套 JAR 打进 fabric-loader 里，运行时一定有；这里显式声明只是为了
+    // 编译期一定能看到 com.llamalad7.mixinextras.* 的类（compileOnly，不额外带入运行时依赖）。
+    compileOnly "io.github.llamalad7:mixinextras-fabric:0.5.0"
+}
+
+processResources {
+    def version = project.version
+    inputs.property "version", version
+    filesMatching("fabric.mod.json") {
+        expand "version": version
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    it.options.release = 21
+}
+
+java {
+    withSourcesJar()
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+}
+
+afterEvaluate {
+    def namedRuntime = configurations.findByName("minecraftNamedRuntime")
+    if (namedRuntime != null) {
+        configurations.testRuntimeClasspath.extendsFrom(namedRuntime)
+    }
+}
+
+// Gradle's Windows test worker corrupts non-ASCII classpath entries.
+// Stage under Gradle home in a workspace-unique ASCII directory.
+def testWorkspaceKey = java.security.MessageDigest.getInstance("SHA-256")
+        .digest(rootProject.projectDir.canonicalPath.getBytes("UTF-8"))
+        .encodeHex().toString().substring(0, 24)
+def stagedTestRuntimeDir = new File(gradle.gradleUserHomeDir, "habitrain-skins-test-runtime/${testWorkspaceKey}")
+tasks.register("stageTestRuntime", Sync) {
+    dependsOn(tasks.named("testClasses"))
+    into(stagedTestRuntimeDir)
+    from(sourceSets.test.output) { into("test") }
+    from(sourceSets.main.output) { into("main") }
+    from(configurations.testRuntimeClasspath) { into("libs") }
+}
+test {
+    useJUnitPlatform()
+    dependsOn(tasks.named("stageTestRuntime"))
+    testClassesDirs = files(new File(stagedTestRuntimeDir, "test"))
+    classpath = files(new File(stagedTestRuntimeDir, "test"), new File(stagedTestRuntimeDir, "main")) +
+            fileTree(new File(stagedTestRuntimeDir, "libs")) { include("*.jar") }
+}
+
+// 构建完成后把发布 JAR 复制到工作区 dist/ 目录（独立构建时回退到 build/release）。
+def releaseOutputDir = providers.gradleProperty("appletrainDistDir")
+        .map { file(it) }
+        .orElse(rootProject.file("../../dist").isDirectory()
+                ? rootProject.file("../../dist")
+                : layout.buildDirectory.dir("release").get().asFile)
+
+tasks.register("copyReleaseJar", Copy) {
+    dependsOn(tasks.named("remapJar"))
+    from(tasks.named("remapJar").flatMap { it.archiveFile })
+    into(releaseOutputDir)
+}
+
+tasks.named("assemble") {
+    dependsOn(tasks.named("copyReleaseJar"))
+}
+
+publishing {
+    publications {
+        create("mavenJava", MavenPublication) {
+            artifactId = project.archives_base_name
+            from components.java
+        }
+    }
+    repositories {
+        mavenLocal()
+        def ghActor = System.getenv("GITHUB_ACTOR")
+        def ghToken = System.getenv("GITHUB_TOKEN")
+        if (ghActor && ghToken) {
+            def ghOwner = providers.gradleProperty("appletrainMavenOwner").orElse("Appletrain").get()
+            def ghRepo = providers.gradleProperty("appletrainMavenRepo").orElse("habitrain-skins").get()
+            maven {
+                name = "GitHubPackages"
+                url = uri("https://maven.pkg.github.com/${ghOwner}/${ghRepo}")
+                credentials {
+                    username = ghActor
+                    password = ghToken
+                }
+            }
+        }
+    }
+}
+
+// ────────────────────────────────────────────────────────────────
+//  资源自检
+//
+//  模型 JSON 的拼写错误在游戏里只表现为「缺少资源」或紫黑格，排查成本很高，所以在
+//  构建期就检查：JSON 能否解析、元素是否越界、rotation 是否取原版允许的离散角度、
+//  每个 #texture 变量是否声明、引用的 PNG 是否真的存在且是合法 PNG。
+// ────────────────────────────────────────────────────────────────
+tasks.register("verifySkinAssets") {
+    def resourcesDir = file("src/main/resources")
+    inputs.dir(resourcesDir)
+    outputs.upToDateWhen { false }
+
+    doLast {
+        def slurper = new groovy.json.JsonSlurper()
+        def problems = []
+
+        def textureFile = { String reference, String directory ->
+            int colon = reference.indexOf(':')
+            if (colon <= 0) {
+                return null
+            }
+            String namespace = reference.substring(0, colon)
+            String path = reference.substring(colon + 1)
+            return new File(resourcesDir, "assets/${namespace}/textures/${directory}${path}.png")
+        }
+
+        def checkTexture = { reference, String where, String directory = "" ->
+            def png = textureFile(reference, directory)
+            if (png == null) {
+                problems << "${where}: 贴图引用缺少命名空间 -> ${reference}".toString()
+                return
+            }
+            if (!png.isFile()) {
+                problems << "${where}: 贴图文件不存在 -> ${reference} (${png.name})".toString()
+                return
+            }
+            byte[] head = new byte[8]
+            png.withInputStream { stream -> stream.read(head) }
+            def signature = [(byte) 0x89, (byte) 0x50, (byte) 0x4E, (byte) 0x47] as byte[]
+            for (int i = 0; i < 4; i++) {
+                if (head[i] != signature[i]) {
+                    problems << "${where}: 不是合法 PNG -> ${reference}".toString()
+                    return
+                }
+            }
+        }
+
+        // ① 全部物品模型
+        def modelsDir = new File(resourcesDir, "assets/habitrain_skins/models")
+        if (modelsDir.isDirectory()) {
+            modelsDir.eachFileRecurse { modelFile ->
+                if (!modelFile.name.endsWith(".json")) {
+                    return
+                }
+                def relative = modelFile.path.replace(resourcesDir.path + File.separator, "").replace("\\", "/")
+                def model
+                try {
+                    model = slurper.parse(modelFile)
+                } catch (Exception e) {
+                    problems << "${relative}: JSON 解析失败 -> ${e.message}".toString()
+                    return
+                }
+                def declaredTextures = (model.textures ?: [:]) as Map
+                (model.elements ?: []).eachWithIndex { element, index ->
+                    ["from", "to"].each { boundKey ->
+                        (element[boundKey] ?: []).each { coordinate ->
+                            if (coordinate < 0 || coordinate > 16) {
+                                problems << "${relative}: 元素[${index}].${boundKey} 越界 (${coordinate})".toString()
+                            }
+                        }
+                    }
+                    def rotation = element.rotation
+                    if (rotation != null) {
+                        float angle = rotation.angle as float
+                        if (![-45.0f, -22.5f, 0.0f, 22.5f, 45.0f].contains(angle)) {
+                            problems << "${relative}: 元素[${index}] rotation.angle 非法 (${angle}，只允许 -45/-22.5/0/22.5/45)".toString()
+                        }
+                    }
+                    (element.faces ?: [:]).each { faceName, face ->
+                        def reference = face.texture
+                        if (reference == null) {
+                            problems << "${relative}: 元素[${index}].${faceName} 缺少 texture".toString()
+                        } else if (reference.startsWith("#")) {
+                            def variable = reference.substring(1)
+                            def resolved = declaredTextures[variable]
+                            if (resolved == null) {
+                                problems << "${relative}: 元素[${index}].${faceName} 引用了未声明的贴图变量 ${reference}".toString()
+                            } else {
+                                checkTexture(resolved, "${relative}[${index}.${faceName}]")
+                            }
+                        } else {
+                            checkTexture(reference, "${relative}[${index}.${faceName}]")
+                        }
+                        // uv 的单位是「整张贴图 = 16」，不是贴图像素。写成 0..256 会被
+                        // 当作平铺 16 次，模型整片发白，而游戏里只表现为"颜色不对"。
+                        (face.uv ?: []).each { coordinate ->
+                            if (coordinate < 0 || coordinate > 16) {
+                                problems << "${relative}: 元素[${index}].${faceName} 的 uv 越界 (${coordinate}，应为 0..16)".toString()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ② 1.21.1 的粒子图集 source=particle、prefix=""：ID 相对于 textures/particle/。
+        new File(resourcesDir, "assets").listFiles()?.each { namespaceDir ->
+            def particlesDir = new File(namespaceDir, "particles")
+            if (!particlesDir.isDirectory()) {
+                return
+            }
+            particlesDir.eachFile { particleFile ->
+                if (!particleFile.name.endsWith(".json")) {
+                    return
+                }
+                def definition
+                try {
+                    definition = slurper.parse(particleFile)
+                } catch (Exception e) {
+                    problems << "assets/${namespaceDir.name}/particles/${particleFile.name}: JSON 解析失败 -> ${e.message}".toString()
+                    return
+                }
+                (definition.textures ?: []).each { reference ->
+                    checkTexture(reference, "assets/${namespaceDir.name}/particles/${particleFile.name}", "particle/")
+                }
+            }
+        }
+
+        // ③ 皮肤资源必须成套存在（任何一个缺失，衣柜都会显示「缺少资源」）
+        def requiredSkinAssets = [
+                "assets/habitrain_skins/models/item/skins/back/elytra.json",
+                "assets/habitrain_skins/models/item/skins/back/elytra_in_hand.json",
+                "assets/habitrain_skins/models/item/skins/bat/baguette.json",
+                "assets/habitrain_skins/models/item/skins/bat/baguette_in_hand.json",
+                "assets/habitrain_skins/textures/item/skins/bat/baguette.png",
+                "assets/habitrain_skins/particles/bread_crumb.json",
+                "assets/habitrain_skins/models/item/skins/knife/astral_wand.json",
+                "assets/habitrain_skins/models/item/skins/knife/astral_wand_in_hand.json",
+                "assets/habitrain_skins/models/item/skins/knife/astral_wand_parts/body.json",
+                "assets/habitrain_skins/models/item/skins/knife/astral_wand_parts/core.json",
+                "assets/habitrain_skins/models/item/skins/knife/astral_wand_parts/ring_inner.json",
+                "assets/habitrain_skins/models/item/skins/knife/astral_wand_parts/ring_outer.json",
+                "assets/habitrain_skins/textures/item/skins/knife/astral_wand.png",
+                "assets/habitrain_skins/textures/effect/astral_star.png",
+                // 翠影爪刃（knife/emerald_claw）：模型、贴图与命中碎晶粒子
+                "assets/habitrain_skins/models/item/skins/knife/emerald_claw.json",
+                "assets/habitrain_skins/models/item/skins/knife/emerald_claw_in_hand.json",
+                "assets/habitrain_skins/textures/item/skins/knife/emerald_claw.png",
+                "assets/habitrain_skins/particles/emerald_shard.json",
+                "assets/habitrain_skins/textures/particle/emerald_shard.png",
+                // 黑洞手雷（grenade/black_hole）
+                "assets/habitrain_skins/models/item/skins/grenade/black_hole.json",
+                "assets/habitrain_skins/models/item/skins/grenade/black_hole_in_hand.json",
+                "assets/habitrain_skins/textures/item/skins/grenade/black_hole_disk.png",
+                "assets/habitrain_skins/textures/item/skins/grenade/black_hole_horizon.png",
+                "assets/habitrain_skins/textures/particle/black_hole_disk.png",
+                "assets/habitrain_skins/textures/particle/black_hole_core.png",
+                // 弹簧帽（hat/spring_hat）
+                "assets/habitrain_skins/models/item/skins/hat/spring_hat.json",
+                "assets/habitrain_skins/textures/item/skins/hat/spring_hat.png",
+                // 路障（hat/traffic_cone）
+                "assets/habitrain_skins/models/item/skins/hat/traffic_cone.json",
+                "assets/habitrain_skins/textures/item/skins/hat/traffic_cone.png",
+                // 两件帽子底物的默认外观（GUI 屏障图标）
+                "assets/habitrain_skins/models/item/spring_hat.json",
+                "assets/habitrain_skins/models/item/traffic_cone.json",
+                // Desert Eagle: original visual rig, texture and near/distant gunshots.
+                "assets/habitrain_skins/geometry/deagle.json",
+                "assets/habitrain_skins/models/item/skins/revolver/deagle.json",
+                "assets/habitrain_skins/models/item/skins/revolver/deagle_in_hand.json",
+                "assets/habitrain_skins/textures/item/skins/revolver/deagle.png",
+                "assets/habitrain_skins/sounds/item/deagle_shoot.ogg",
+                "assets/habitrain_skins/sounds/item/deagle_shoot_3p.ogg",
+                "assets/habitrain_skins/sounds.json",
+                // USP-S: original mesh/rig, textures and both suppressed gunshots.
+                "assets/habitrain_skins/sounds/item/usp_s_shoot.ogg",
+                "assets/habitrain_skins/sounds/item/usp_s_shoot_3p.ogg",
+                "assets/habitrain_skins/geometry/usp_s.json",
+                "assets/habitrain_skins/models/item/skins/revolver/usp_s.json",
+                "assets/habitrain_skins/models/item/skins/revolver/usp_s_in_hand.json",
+                "assets/habitrain_skins/textures/item/skins/revolver/usp_s.png",
+                "assets/habitrain_skins/textures/item/skins/revolver/usp_s_silencer.png",
+                "assets/habitrain_skins/textures/effect/usp_flash.png",
+                // MCS2 faction knives: both atlas-backed models and original first-person rigs.
+                "assets/habitrain_skins/geometry/t_knife.json",
+                "assets/habitrain_skins/geometry/ct_knife.json",
+                "assets/habitrain_skins/models/item/skins/knife/t_knife.json",
+                "assets/habitrain_skins/models/item/skins/knife/t_knife_in_hand.json",
+                "assets/habitrain_skins/models/item/skins/knife/ct_knife.json",
+                "assets/habitrain_skins/models/item/skins/knife/ct_knife_in_hand.json",
+                "assets/habitrain_skins/textures/item/skins/knife/t_knife.png",
+                "assets/habitrain_skins/textures/item/skins/knife/t_knife_icon.png",
+                "assets/habitrain_skins/textures/item/skins/knife/ct_knife.png",
+                "assets/habitrain_skins/textures/item/skins/knife/ct_knife_icon.png",
+                // 弹簧帽的底物绑定（API 之外的第二条路径，两边必须一致）
+                "data/habitrain_lottery/tags/item/skin_items/hat.json",
+        ]
+        requiredSkinAssets.each { path ->
+            if (!new File(resourcesDir, path).isFile()) {
+                problems << "缺少皮肤资源: ${path}（模型/贴图请运行 tools/generate_spring_hat_assets.py 重新生成）".toString()
+            }
+        }
+
+        // Imported Blockbench skins must keep their catalog, models and names together.
+        def importedCatalog = slurper.parse(file("tools/blockbench-skins/catalog.json"))
+        def translations = ["zh_cn", "en_us"].collectEntries { locale ->
+            [(locale): slurper.parse(new File(resourcesDir, "assets/habitrain_skins/lang/${locale}.json"))]
+        }
+        // Static AWP back meshes retain separate gun/scope atlas materials.
+        ["awp", "awp_dragon_lore", "awp_fade"].each { id ->
+            ["geometry/back/${id}.json", "models/item/skins/back/${id}.json",
+             "models/item/skins/back/${id}_in_hand.json"].each { asset ->
+                if (!new File(resourcesDir, "assets/habitrain_skins/${asset}").isFile()) {
+                    problems << "缺少 AWP 背部皮肤资源: ${asset}".toString()
+                }
+            }
+            def meshFile = new File(resourcesDir, "assets/habitrain_skins/geometry/back/${id}.json")
+            if (meshFile.isFile()) {
+                def mesh = slurper.parse(meshFile)
+                (mesh.textures ?: []).each { reference -> checkTexture(reference, "AWP ${id}") }
+                if (!mesh.quads) problems << "AWP ${id} 缺少静态模型面".toString()
+                (mesh.quads ?: []).eachWithIndex { face, index ->
+                    if (!(face.material in [0, 1]) || face.vertices?.size() != 4 || face.normal?.size() != 3) {
+                        problems << "AWP ${id} 面 ${index} 格式错误".toString()
+                    }
+                    (face.vertices ?: []).each { vertex ->
+                        if (vertex.size() != 5 || vertex[3] < 0 || vertex[3] > 1 || vertex[4] < 0 || vertex[4] > 1) {
+                            problems << "AWP ${id} 面 ${index} 顶点/UV 格式错误".toString()
+                        }
+                    }
+                }
+            }
+            translations.each { locale, entries ->
+                ["skin.habitrain_lottery.back.${id}", "screen.sre.skins.back.${id}.name",
+                 "screen.sre.skins.back.${id}.desc"].each { key ->
+                    if (!entries[key]) problems << "${locale} 缺少 AWP 翻译: ${key}".toString()
+                }
+            }
+        }
+        importedCatalog.each { skin ->
+            ["models/item/skins/${skin.type}/${skin.id}.json",
+             "models/item/skins/${skin.type}/${skin.id}_in_hand.json",
+             "textures/item/skins/${skin.type}/${skin.id}.png"].each { asset ->
+                if (!new File(resourcesDir, "assets/habitrain_skins/${asset}").isFile()) {
+                    problems << "缺少导入皮肤资源: ${asset}".toString()
+                }
+            }
+            translations.each { locale, entries ->
+                ["skin.habitrain_lottery.${skin.type}.${skin.id}",
+                 "screen.sre.skins.${skin.type}.${skin.id}.name",
+                 "screen.sre.skins.${skin.type}.${skin.id}.desc"].each { key ->
+                    if (!entries[key]) problems << "${locale} 缺少皮肤翻译: ${key}".toString()
+                }
+            }
+        }
+
+        (0..5).each { stage ->
+            def model = new File(modelsDir, "item/skins/bat/baguette_stage_${stage}.json")
+            if (!model.isFile()) problems << "缺少法棍损坏阶段 ${stage}".toString()
+        }
+
+        // Original local pistol audio is stereo; distant spatial audio must stay mono.
+        ["usp_s_shoot.ogg", "usp_s_shoot_3p.ogg", "deagle_shoot.ogg", "deagle_shoot_3p.ogg"].each { name ->
+            def sound = new File(resourcesDir, "assets/habitrain_skins/sounds/item/${name}")
+            if (sound.isFile()) {
+                byte[] head = new byte[4]
+                sound.withInputStream { stream -> stream.read(head) }
+                if (new String(head, java.nio.charset.StandardCharsets.US_ASCII) != "OggS") {
+                    problems << "声音不是合法 Ogg 容器: ${name}".toString()
+                }
+                byte[] audio = sound.bytes
+                int header = new String(audio, java.nio.charset.StandardCharsets.ISO_8859_1).indexOf("\u0001vorbis")
+                if (header < 0 || header + 16 > audio.length) {
+                    problems << "声音缺少 Vorbis identification header: ${name}".toString()
+                } else {
+                    int channels = audio[header + 11] & 0xff
+                    int rate = java.nio.ByteBuffer.wrap(audio, header + 12, 4)
+                            .order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt()
+                    int expectedChannels = name.endsWith("_3p.ogg") ? 1 : 2
+                    if (channels != expectedChannels || rate != 44100) {
+                        problems << "声音必须为 44.1 kHz / ${expectedChannels} 声道 Vorbis: ${name} (${rate} Hz / ${channels} ch)".toString()
+                    }
+                }
+            }
+        }
+
+        // ④ 帽子底物标签必须登记本模组的全部帽子底物：
+        //    底物一旦漏绑/写错，帽子的物品模型就不会被画到头顶（表现为"没反应"），
+        //    这是最难靠肉眼发现的一类错误，所以在构建期直接卡住。
+        def hatTag = new File(resourcesDir, "data/habitrain_lottery/tags/item/skin_items/hat.json")
+        if (hatTag.isFile()) {
+            def tag = slurper.parse(hatTag)
+            def values = (tag.values ?: []) as List
+            def ids = values.collect { it instanceof Map ? it.id : it.toString() }
+            ["habitrain_skins:spring_hat", "habitrain_skins:traffic_cone"].each { required ->
+                if (!ids.contains(required)) {
+                    problems << "skin_items/hat.json 没有登记 ${required}（当前：${ids}）".toString()
+                }
+            }
+        }
+
+        // ⑤ 客户端 mixin 配置必须存在且登记了 CustomHeadLayerMixin：
+        //    独立玩家层负责衣柜装备状态；真实佩戴底物物品时仍靠这个兼容路径接管动态几何。
+        def mixinConfig = new File(resourcesDir, "habitrain_skins.client.mixins.json")
+        if (!mixinConfig.isFile()) {
+            problems << "缺少客户端 mixin 配置 habitrain_skins.client.mixins.json".toString()
+        } else if (!(mixinConfig.getText("UTF-8") =~ /CustomHeadLayerMixin/)) {
+            problems << "habitrain_skins.client.mixins.json 没有登记 CustomHeadLayerMixin".toString()
+        }
+
+        // ⑥ 帽子模型的 display.head 必须真的把模型摆到头顶：
+        //    原版调用链（1.21.1）是 CustomHeadLayer#translateToHead 之后才调 ItemRenderer#render，
+        //    即   head_local_y = -0.625*(scale*(model_y/16 - 0.5) + translation.y/16) - 0.25
+        //    （单位 = 1 格 = 16 个单位，+Y 朝下，原点在脖子）。它必须把
+        //    「模型最低点（底座底面）」与「最高点（锥尖/梗顶）」落到设计锚点上。
+        //    早期版本按「pose 单位 = 1/16 格」推导，结果整顶帽子被放大 16 倍并沉到玩家身体里，
+        //    表现是"装备后完全没反应"，而衣柜 2D 图标、模型本身都完全正常 —— 只能在构建期卡住。
+        //
+        //    锚点（单位 = 1/16 格，Y 轴朝上，原点在脖子）与各自的生成脚本同源：
+        //      spring_hat ：底座底面 8.0 / 苹果梗顶面 23.2
+        //      traffic_cone：底座底面 8.0 / 锥尖顶面 21.0
+        def hatAnchorChecks = [
+                ["hat/spring_hat", "assets/habitrain_skins/models/item/skins/hat/spring_hat.json",
+                 "弹簧帽", 8.0f, 23.2f],
+                ["hat/traffic_cone", "assets/habitrain_skins/models/item/skins/hat/traffic_cone.json",
+                 "路障", 8.0f, 21.0f],
+        ]
+        hatAnchorChecks.each { check ->
+            def (hatKey, relative, label, bottomAnchor, topAnchor) = check
+            def hatModelFile = new File(resourcesDir, relative)
+            if (!hatModelFile.isFile()) {
+                return
+            }
+            def hatModel = slurper.parse(hatModelFile)
+            def elements = (hatModel.elements ?: []) as List
+            def headDisplay = ((hatModel.display ?: [:]).get("head")) as Map
+            if (headDisplay == null || elements.isEmpty()) {
+                problems << "${label}模型缺少 display.head 或 elements".toString()
+                return
+            }
+            def rotation = (headDisplay.rotation ?: [0, 0, 0]) as List
+            def translation = (headDisplay.translation ?: [0, 0, 0]) as List
+            def scale = (headDisplay.scale ?: [1, 1, 1]) as List
+            def degrees = ((rotation[2] as float) % 360.0f + 360.0f) % 360.0f
+            if ((rotation[0] as float) != 0.0f || (rotation[1] as float) != 0.0f
+                    || !(degrees < 0.001f || degrees > 359.999f || Math.abs(degrees - 180.0f) < 0.001f)) {
+                problems << "${label}模型 display.head.rotation 只允许 [0,0,0] 或 [0,0,180]（当前 ${rotation}）".toString()
+            }
+            def flip = Math.abs(degrees - 180.0f) < 0.001f ? -1.0f : 1.0f
+            def headLocalY = { float modelY ->
+                float shifted = flip * ((modelY / 16.0f) - 0.5f)
+                return -0.625f * ((scale[0] as float) * shifted + (translation[1] as float) / 16.0f) - 0.25f
+            }
+            def minY = elements.collect { (it["from"][1] as float) }.min() as float
+            def maxY = elements.collect { (it["to"][1] as float) }.max() as float
+            float capLocal = headLocalY(minY)
+            float topLocal = headLocalY(maxY)
+            float capWanted = -bottomAnchor / 16.0f
+            float topWanted = -topAnchor / 16.0f
+            if (Math.abs(capLocal - capWanted) > 1.0e-4f) {
+                problems << ("${label}模型（${hatKey}）display.head 落点不对：底座底面应落在 %+.4f 格，实际 %+.4f"
+                        .formatted(capWanted, capLocal)).toString()
+            }
+            if (Math.abs(topLocal - topWanted) > 1.0e-4f) {
+                problems << ("${label}模型（${hatKey}）display.head 落点不对：顶部应落在 %+.4f 格，实际 %+.4f"
+                        .formatted(topWanted, topLocal)).toString()
+            }
+            if (!(topLocal < capLocal)) {
+                problems << "${label}模型（${hatKey}）display.head 把帽子上下颠倒了（rotation 的 Y 镜像与 translateToHead 叠加）".toString()
+            }
+        }
+
+        if (!problems.isEmpty()) {
+            throw new GradleException("皮肤资源自检失败：\n  - " + problems.join("\n  - "))
+        }
+        logger.lifecycle("皮肤资源自检通过：模型 JSON、rotation 离散合法值、贴图引用、皮肤资源成套性、帽子底物标签、"
+                + "客户端 mixin 配置与帽子头顶落点均正常")
+    }
+}
+
+tasks.named("check") {
+    dependsOn(tasks.named("verifySkinAssets"))
+}

@@ -1,0 +1,9 @@
+[
+  {"id":"astro_grenade","type":"grenade","source":"astro_grenade.bbmodel","nameZh":"星陨手雷","nameEn":"Astro Grenade","grip":[8,8,8]},
+  {"id":"dark_spear","type":"revolver","source":"dark_spear.bbmodel","nameZh":"暗影长矛","nameEn":"Dark Spear","grip":[20,11,3]},
+  {"id":"lava_blade","type":"knife","source":"lava_blade.bbmodel","nameZh":"熔岩之刃","nameEn":"Lava Blade","grip":[44,8,8]},
+  {"id":"plasma_lance_gun","type":"revolver","source":"plasma_lance_gun.bbmodel","nameZh":"等离子长枪","nameEn":"Plasma Lance Gun","grip":[49,12,0]},
+  {"id":"sci_fi_pistol","type":"revolver","source":"sci_fi_pistol (1).bbmodel","nameZh":"科幻手枪","nameEn":"Sci-Fi Pistol","grip":[22,6,8]},
+  {"id":"scimitar","type":"knife","source":"scimitar.bbmodel","nameZh":"弯月刀","nameEn":"Scimitar","grip":[23,7,0]},
+  {"id":"tech_core","type":"grenade","source":"tech_core.bbmodel","nameZh":"科技核心","nameEn":"Tech Core","grip":[8.5,8.5,6.5],"guiYaw":160,"heldYaw":180}
+]

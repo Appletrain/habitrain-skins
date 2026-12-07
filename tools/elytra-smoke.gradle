@@ -1,0 +1,13 @@
+// Disposable world and actual wardrobe/back rendering; test code stays out of the release jar.
+apply from: new File(gradle.startParameter.currentDir, 'tools/client-smoke.gradle')
+allprojects {
+    afterEvaluate {
+        sourceSets.smoke.java.setSrcDirs(['tools/elytra-smoke/java'])
+        sourceSets.smoke.resources.setSrcDirs(['tools/elytra-smoke/resources'])
+        loom.runs.client.runDir 'build/elytra-client-run'
+        loom.runs.client.programArg '--width'
+        loom.runs.client.programArg '1280'
+        loom.runs.client.programArg '--height'
+        loom.runs.client.programArg '800'
+    }
+}

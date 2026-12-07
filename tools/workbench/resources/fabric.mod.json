@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "habitrain_skins_smoke",
+  "version": "1.0.0",
+  "name": "哈比列车皮肤开发工作台",
+  "environment": "client",
+  "entrypoints": {"client": ["com.mike.habitrainskins.workbench.Workbench"]},
+  "mixins": ["habitrain_workbench.mixins.json"]
+}

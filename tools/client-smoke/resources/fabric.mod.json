@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "habitrain_skins_smoke",
+  "version": "1.0.0",
+  "name": "Skin Client Smoke Test",
+  "environment": "client",
+  "entrypoints": {
+    "main": ["com.mike.habitrainskins.test.ClientSmokeTest"],
+    "client": ["com.mike.habitrainskins.test.ClientSmokeTest"]
+  }
+}

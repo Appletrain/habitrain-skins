@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "habitrain_skins_smoke",
+  "version": "1.0.0",
+  "name": "AWP Back Appearance Smoke Test",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.mike.habitrainskins.test.AwpSmoke"]
+  }
+}

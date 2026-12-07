@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    { "id": "trainmurdermystery:knife", "required": false },
+    { "id": "wathe:knife", "required": false },
+    { "id": "starrailexpress:knife", "required": false },
+    { "id": "noellesroles:fake_knife", "required": false }
+  ]
+}
