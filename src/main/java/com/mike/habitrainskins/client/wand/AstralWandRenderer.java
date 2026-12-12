@@ -1,5 +1,6 @@
 package com.mike.habitrainskins.client.wand;
 
+import com.habitrain.lottery.bridge.DisguiseIdentityBridge;
 import com.habitrain.lottery.client.SkinClient;
 import com.mike.habitrainskins.AstralWandSkin;
 import com.mike.habitrainskins.HabitrainSkinsMod;
@@ -49,7 +50,11 @@ public final class AstralWandRenderer {
     public static boolean render(ItemRenderer renderer, ItemStack stack, ItemDisplayContext context,
             boolean left, PoseStack poses, MultiBufferSource buffers, int light, int overlay, BakedModel original) {
         if (!AstralWandSkin.matches(stack) || !isHand(context)) return false;
-        if (AstralWandAnimation.entity() != null && AstralWandAnimation.entity().isInvisible()) return false;
+        var owner = AstralWandAnimation.entity();
+        if (owner != null) {
+            if (owner.isInvisible()) return false;
+            if (!DisguiseIdentityBridge.Client.resolve(owner).allowsOwnSkinFor("knife")) return false;
+        }
         Minecraft client = Minecraft.getInstance();
         BakedModel base = SkinClient.model(stack, true, original);
         float partial = client.getTimer().getGameTimeDeltaPartialTick(false);

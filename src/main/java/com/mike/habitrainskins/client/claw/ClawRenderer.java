@@ -1,5 +1,6 @@
 package com.mike.habitrainskins.client.claw;
 
+import com.habitrain.lottery.bridge.DisguiseIdentityBridge;
 import com.habitrain.lottery.client.SkinClient;
 import com.mike.habitrainskins.EmeraldClawSkin;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -55,7 +56,11 @@ public final class ClawRenderer {
         if (!EmeraldClawSkin.matches(stack) || !(context.firstPerson()
                 || context == ItemDisplayContext.THIRD_PERSON_LEFT_HAND
                 || context == ItemDisplayContext.THIRD_PERSON_RIGHT_HAND)) return false;
-        if (ClawAnimation.entity() != null && ClawAnimation.entity().isInvisible()) return false;
+        var owner = ClawAnimation.entity();
+        if (owner != null) {
+            if (owner.isInvisible()) return false;
+            if (!DisguiseIdentityBridge.Client.resolve(owner).allowsOwnSkinFor("knife")) return false;
+        }
         BakedModel model = SkinClient.model(stack, true, original);
         if (SkinClient.isMissing(model)) return false;
         float partial = Minecraft.getInstance().getTimer().getGameTimeDeltaPartialTick(false);
