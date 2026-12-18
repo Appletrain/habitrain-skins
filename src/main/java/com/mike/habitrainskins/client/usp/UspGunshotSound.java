@@ -1,7 +1,7 @@
 package com.mike.habitrainskins.client.usp;
 
 import com.habitrain.lottery.api.skin.SkinSounds;
-import com.habitrain.lottery.bridge.DisguiseIdentityBridge;
+import com.habitrain.lottery.api.skin.client.CustomSkinRenderPipeline;
 import com.mike.habitrainskins.client.pistol.ImportedPistol;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
@@ -40,7 +40,7 @@ public final class UspGunshotSound {
             if (d < distance) { shooter = player; distance = d; }
         }
         if (shooter == null || !SkinSounds.isEnabled(shooter.getMainHandItem())) return null;
-        if (!DisguiseIdentityBridge.Client.resolve(shooter).allowsOwnSkinFor("revolver")) return null;
+        if (!CustomSkinRenderPipeline.client().resolve(shooter).allowsOwnSkinFor("revolver")) return null;
         ImportedPistol pistol = ImportedPistol.of(shooter.getMainHandItem());
         if (pistol == null) return null;
 

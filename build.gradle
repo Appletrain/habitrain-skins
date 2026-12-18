@@ -47,13 +47,12 @@ dependencies {
     modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
     modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
-    // 皮肤与特效 API 的唯一必需依赖。
-    // 1.1.52 起提供皮肤卡片文字 API，背部 API 包含装备同步和独立衣柜预览。
-    // 编译和运行时均使用这个版本（或兼容的更新版本）。
-    modImplementation("com.habitrain.lottery:habitrain_lottery:${project.lottery_version}") { transitive = false }
-    // Supply the optional upstream class hierarchy to Loom's production remapper.
-    // @Pseudo targets alone cannot map inherited vanilla methods without these classes.
-    compileOnly("org.agmas:star_rail_express:${project.sre_version}:dev") { transitive = false }
+    modCompileOnly("com.habitrain.lottery:habitrain_lottery:${project.lottery_version}:api") { transitive = false }
+    // Loom's compile-only mapping retains intermediary method names in classifier bodies.
+    // Execute the real mod in tests and local clients. Only the API enters compileJava.
+    modRuntimeOnly("com.habitrain.lottery:habitrain_lottery:${project.lottery_version}") { transitive = false }
+    modCompileOnly("org.agmas:star_rail_express:${project.sre_version}:api") { transitive = false }
+    modCompileOnly("org.agmas:star_rail_express:${project.sre_version}:legacy-api") { transitive = false }
     // Upstream hat display preferences implement Cloth Config's ConfigData.
     modCompileOnly("me.shedaniel.cloth:cloth-config-fabric:15.0.140") { transitive = false }
     // Same animation runtime as habitrain_core's MVP screen; Fabric deduplicates the nested mod.
@@ -458,13 +457,14 @@ tasks.register("verifySkinAssets") {
             }
         }
 
-        // ⑤ 客户端 mixin 配置必须存在且登记了 CustomHeadLayerMixin：
-        //    独立玩家层负责衣柜装备状态；真实佩戴底物物品时仍靠这个兼容路径接管动态几何。
+        // ⑤ 头饰必须使用统一管线，生产包仅保留本地镜头适配器。
         def mixinConfig = new File(resourcesDir, "habitrain_skins.client.mixins.json")
-        if (!mixinConfig.isFile()) {
-            problems << "缺少客户端 mixin 配置 habitrain_skins.client.mixins.json".toString()
-        } else if (!(mixinConfig.getText("UTF-8") =~ /CustomHeadLayerMixin/)) {
-            problems << "habitrain_skins.client.mixins.json 没有登记 CustomHeadLayerMixin".toString()
+        if (!mixinConfig.isFile() || new groovy.json.JsonSlurper().parse(mixinConfig).client != ['ClawCameraMixin']) {
+            problems << "生产客户端只允许 ClawCameraMixin".toString()
+        }
+        def bindings = file("src/main/java/com/mike/habitrainskins/client/SkinRenderBindings.java")
+        if (!bindings.isFile() || !bindings.getText("UTF-8").contains("CustomSkinRenderPipeline.HEAD.register")) {
+            problems << "缺少统一头饰绘制入口".toString()
         }
 
         // ⑥ 帽子模型的 display.head 必须真的把模型摆到头顶：

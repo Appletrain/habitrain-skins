@@ -28,7 +28,7 @@ import com.mike.habitrainskins.BlackHoleGrenadeSkin;
  *       把它注册在这里，公共代码 {@code registerSkins()} 就完全不需要引用
  *       {@code ClientLevel} 之类的客户端类型——专用服务端不会因为加载本模组而报错；</li>
  *   <li>启动帽子的<b>状态同步、玩家渲染层与弹簧帽物理</b>；真正佩戴底物物品时，
- *       {@code mixin/client/CustomHeadLayerMixin} 继续提供兼容路径。</li>
+ *       {@code CustomSkinRenderPipeline.HEAD} 继续提供兼容路径。</li>
  * </ol>
  *
  * <p>皮肤定义、模型动效、命中特效仍然在 {@code habitrain_lottery_skins} 入口点里注册，
@@ -68,6 +68,7 @@ public final class HabitrainSkinsClient implements ClientModInitializer {
         com.mike.habitrainskins.client.baguette.BaguetteClient.register();
 
         // 帽子：注册客户端 tick 与断开连接时的清理
+        SkinRenderBindings.register();
         HatClientState.register();
         SpringHatPhysics.register();
         LivingEntityFeatureRendererRegistrationCallback.EVENT.register((entityType, renderer, helper, context) -> {

@@ -49,8 +49,9 @@ class StandaloneUnwrapAndSoundRegressionTest {
         }
     }
 
-    /** Name intentionally ends with $AnimatedBakedModel to exercise reflection unwrap. */
-    private static final class AnimatedBakedModel implements BakedModel {
+    /** Lottery and Continuity both expose their delegates through the Fabric API. */
+    private static final class AnimatedBakedModel implements BakedModel, WrapperBakedModel {
+        @Override public BakedModel getWrappedModel() { return delegate; }
         @SuppressWarnings("unused")
         private final BakedModel delegate;
 

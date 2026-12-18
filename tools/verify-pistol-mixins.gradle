@@ -18,17 +18,15 @@ allprojects {
                     node
                 }
                 def hands = readClass("net/minecraft/client/renderer/ItemInHandRenderer")
-                assert hands.methods.any { it.name.contains('uspHand') }
+                assert hands.methods.any { it.name.contains('habi$renderHand') }
                 def owner = readClass("net/minecraft/client/renderer/entity/ItemRenderer")
-                assert owner.methods.any { it.name.contains('wandOwner') }
-
+                assert owner.methods.any { it.name.contains('habi$wrapRenderHolder') }
+                assert owner.methods.any { it.name.contains('habi$renderMesh') }
                 def listener = readClass("net/minecraft/client/multiplayer/ClientCommonPacketListenerImpl")
-                def receive = listener.methods.find { it.name == "handleCustomPayload" && it.desc.contains("ClientboundCustomPayloadPacket;") }
-                def handlers = receive.instructions.toArray().findAll { it instanceof MethodInsnNode }*.name
-                def shot = handlers.findIndexOf { it.contains('habitrain_skins$shot') }
-                def fabric = handlers.findIndexOf { it.contains('onCustomPayload') }
-                assert shot >= 0 && fabric > shot
-                logger.lifecycle("PISTOL_ORDER_OK: imported hand renderer and owner scope; shot observer -> Fabric receiver")
+                assert !listener.methods.any { it.name.contains('habitrain_skins$shot') }
+                def sounds = readClass('net/minecraft/client/sounds/SoundManager')
+                assert sounds.methods.any { it.name.contains('habitrain$filterSound') }
+                logger.lifecycle("PISTOL_ORDER_OK: shared hand, item and sound hooks, no early packet observer")
             }
         }
     }

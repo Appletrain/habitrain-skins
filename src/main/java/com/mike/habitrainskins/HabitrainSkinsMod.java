@@ -53,6 +53,19 @@ public final class HabitrainSkinsMod implements ModInitializer {
         com.mike.habitrainskins.network.AstralWandEvents.register();
 
         HabitrainSkinsCommand.register();
+        io.wifi.starrailexpress.contract.combat.PlayerEliminationEvents.BEFORE_STANDARD_REQUEST.register(attempt -> {
+            var victim = attempt.victim();
+            if (victim != null && victim.isAlive() && com.mike.habitrainskins.effect.BaguetteEffects.isBatReason(attempt.reason())) {
+                com.mike.habitrainskins.effect.BaguetteEffects.hit(attempt.killer(), victim);
+            }
+            return attempt;
+        });
+        io.wifi.starrailexpress.contract.combat.PlayerEliminationEvents.AFTER_KILL.register(kill -> {
+            com.mike.habitrainskins.effect.EmeraldClawHit.confirmed(kill.killer(), kill.victim(), kill.reason(), true);
+            if (kill.victim() != null && AstralWandSkin.isWandKill(kill.killer(), kill.reason())) {
+                com.mike.habitrainskins.network.AstralWandEvents.killed(kill.killer(), kill.victim());
+            }
+        });
 
         LOGGER.info("[{}] 初始化完成：帽子底物 {} / {} 已注册，黑洞粒子类型已注册，皮肤注册由 "
                 + "habitrain_lottery_skins 入口点负责", MOD_ID,

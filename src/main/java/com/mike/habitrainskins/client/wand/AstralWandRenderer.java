@@ -1,7 +1,6 @@
 package com.mike.habitrainskins.client.wand;
 
-import com.habitrain.lottery.bridge.DisguiseIdentityBridge;
-import com.habitrain.lottery.client.SkinClient;
+import com.habitrain.lottery.api.skin.client.CustomSkinRenderPipeline;
 import com.mike.habitrainskins.AstralWandSkin;
 import com.mike.habitrainskins.HabitrainSkinsMod;
 import com.mike.habitrainskins.client.PoseMath;
@@ -53,10 +52,10 @@ public final class AstralWandRenderer {
         var owner = AstralWandAnimation.entity();
         if (owner != null) {
             if (owner.isInvisible()) return false;
-            if (!DisguiseIdentityBridge.Client.resolve(owner).allowsOwnSkinFor("knife")) return false;
+            if (!CustomSkinRenderPipeline.client().resolve(owner).allowsOwnSkinFor("knife")) return false;
         }
         Minecraft client = Minecraft.getInstance();
-        BakedModel base = SkinClient.model(stack, true, original);
+        BakedModel base = CustomSkinRenderPipeline.client().model(stack, true, original);
         float partial = client.getTimer().getGameTimeDeltaPartialTick(false);
         return renderPose(renderer, context, left, poses, buffers, light, overlay, base,
                 AstralWandAnimation.pose(stack, left, partial), AstralWandAnimation.time(partial));
@@ -70,7 +69,7 @@ public final class AstralWandRenderer {
         BakedModel[] models = scratch.models;
         for (int i = 0; i < models.length; i++) {
             models[i] = client.getModelManager().getModel(PARTS.get(i));
-            if (SkinClient.isMissing(models[i])) return false;
+            if (CustomSkinRenderPipeline.client().isMissing(models[i])) return false;
         }
         float sign = left ? -1 : 1;
         poses.pushPose();

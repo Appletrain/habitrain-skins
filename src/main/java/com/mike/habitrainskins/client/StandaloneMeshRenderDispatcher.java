@@ -7,7 +7,6 @@ import net.fabricmc.fabric.api.renderer.v1.model.WrapperBakedModel;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.resources.model.BakedModel;
 
-import java.lang.reflect.Field;
 
 /**
  * Dispatches high-resolution 3D skin meshes (AWP back models & USP-S/Deagle item models)
@@ -16,22 +15,6 @@ import java.lang.reflect.Field;
  */
 public final class StandaloneMeshRenderDispatcher {
     private static final int MAX_UNWRAP_DEPTH = 16;
-    private static final ClassValue<Field> ANIMATED_DELEGATE_FIELD = new ClassValue<>() {
-        @Override
-        protected Field computeValue(Class<?> type) {
-            if (!type.getName().endsWith("$AnimatedBakedModel")) {
-                return null;
-            }
-            try {
-                Field field = type.getDeclaredField("delegate");
-                field.setAccessible(true);
-                return field;
-            } catch (ReflectiveOperationException ignored) {
-                return null;
-            }
-        }
-    };
-
     private StandaloneMeshRenderDispatcher() { }
 
     public static boolean tryRender(
@@ -61,16 +44,6 @@ public final class StandaloneMeshRenderDispatcher {
                     current = inner;
                     continue;
                 }
-            }
-            Field field = ANIMATED_DELEGATE_FIELD.get(current.getClass());
-            if (field != null) {
-                try {
-                    Object inner = field.get(current);
-                    if (inner instanceof BakedModel unwrapped && unwrapped != current) {
-                        current = unwrapped;
-                        continue;
-                    }
-                } catch (IllegalAccessException ignored) { }
             }
             break;
         }

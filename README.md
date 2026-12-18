@@ -8,7 +8,7 @@
 `1.0.61` 新增红色品质枪皮 **沙漠之鹰**（`revolver/deagle`），沿用 USP-S 的 MCS2 原始骨骼移植流程；移除打印流枪皮。
 CT/T 匕首、USP-S、沙漠之鹰和三种背挂 AWP 均为红色品质。
 通过抽奖补齐的 `SkinCardText` API，在这七款皮肤的衣柜卡片右下角标注 **作者：放弃思考の乔孙**。
-依赖抽奖补齐 **1.1.52 或更新版本**。
+依赖抽奖补齐 **1.3.0 或更新版本**。皮肤渲染由 Lottery 的 CustomSkinRenderPipeline 3.1 统一分发。
 
 包含三种红色品质背部皮肤：**背挂 AWP**（`back/awp`）、
 **背挂 AWP · 巨龙传说**（`back/awp_dragon_lore`）、**背挂 AWP · 渐变之色**（`back/awp_fade`）。
@@ -293,7 +293,7 @@ USP-S、沙鹰的预览管理面板均有“枪声：开/关”；默认开启�
    │  ├─ client/spring/SpringHatRenderer.java  # 实时几何：会弯会伸缩的线圈 + 顶端绿苹果
    │  ├─ client/spring/SpringHatClientState.java # 客户端可见玩家集合 + 虚拟帽子堆叠
    │  ├─ client/spring/SpringHatPlayerLayer.java # 不占头盔槽的玩家头部渲染层
-   │  ├─ mixin/client/CustomHeadLayerMixin.java # 接管头顶渲染（@WrapOperation）
+   │  ├─ client/SkinRenderBindings.java # 注册共享头饰绘制回调
    │  └─ command/HabitrainSkinsCommand.java     # 只读查询指令
    └─ resources/
       ├─ fabric.mod.json                 # 入口点声明 + 皮肤/特效 API 版本声明 + 客户端 mixin 配置
@@ -541,7 +541,7 @@ assets/habitrain_skins/textures/particle/black_hole_core.png              # 爆�
 | 常量 | `client/spring/SpringHatGeometry.java` | 几何参数、色板 UV、方盒发射器 |
 | 状态同步 | `network/SpringHatVisibility.java` | 服务端读取权威装备选择；仅在变化时同步给所有客户端 |
 | 世界接线 | `client/spring/SpringHatPlayerLayer.java` | 独立玩家渲染层；无须占用头盔槽，自己与其他玩家都可见 |
-| 实物兼容 | `mixin/client/CustomHeadLayerMixin.java` | 真正佩戴底物时接管原版调用；独立层会跳过以防重复绘制 |
+| 实物兼容 | `client/SkinRenderBindings.java` | 真正佩戴底物时接管原版调用；独立层会跳过以防重复绘制 |
 
 物理模型（把顶端绿苹果的连接点当成质量 1 的质点，锚点是头顶）：
 
@@ -684,7 +684,7 @@ cd 皮肤mod
 3. 每个面引用的 `#texture` 变量是否声明、引用的 PNG 是否存在且是合法 PNG（含粒子贴图）；
 4. 两套皮肤资源是否**成套**存在（缺一个衣柜就会显示「缺少资源」）；
 5. `skin_items/hat.json` 是否登记了 `habitrain_skins:spring_hat`；
-6. `habitrain_skins.client.mixins.json` 是否存在并登记了 `CustomHeadLayerMixin`；
+6. `habitrain_skins.client.mixins.json` 是否仅保留镜头适配器，SkinRenderBindings 是否注册了 HEAD 回调；
 7. 按原版调用链**验算 `display.head` 的头顶落点**（底座底面 / 苹果梗顶面必须落在设计锚点上）。
 
 JUnit 另检查手枪左右手的握把落点和枪口方向、手枪变体绑定，以及完整换弹周期的关键阶段和连续性。
@@ -705,7 +705,7 @@ JUnit 另检查手枪左右手的握把落点和枪口方向、手枪变体绑�
 | API 注册失败或皮肤缺失 | ① 服务器没有安装本包或依赖版本过低；② 入口点注册失败；③ 客户端与服务端版本不一致。检查日志中的 API 版本提示。 |
 | 皮肤串号 / 显示成别的皮肤 | 客户端与服务端的皮肤集合不一致：检查两端模组版本是否相同、是否有一端漏装。切勿在 `registerSkins()` 里做条件注册（例如按配置/按世界决定注册哪些）。 |
 | 帽子显示成皮革头盔 | 底物没绑对：`hat` 回退到了 `minecraft:leather_helmet`，而它是 `ArmorItem`，原版会交给护甲层渲染，皮肤模型永远画不到头上。用 `SkinItems.bindItem(...)` 或 `skin_items/hat` 标签绑一个**非盔甲的 `Equipable`** 物品（见 7.2）。 |
-| 帽子戴上了但完全不显示 | ① 底物是 `ArmorItem`（见上一条）；② `habitrain_skins.client.mixins.json` 没被 `fabric.mod.json` 的 `mixins` 引用，或没登记 `CustomHeadLayerMixin`，或注入失败（`required=false` 时只会在日志里留一条 WARNING，此时会退化成“一圈不动的弹簧”）；③ **踩过的大坑**：`display.head` 或 `SpringHatRenderer` 的补偿姿态按“pose 单位 = 1/16 格”来算 —— 真实单位是 1 格，几何会被放大 16 倍并落到玩家身体里/地面以下，表现就是“装备后没任何反应”（衣柜 2D 图标仍正常）。见 7.4。 |
+| 帽子戴上了但完全不显示 | ① 底物是 `ArmorItem`（见上一条）；② 确认 Lottery 1.3.0 已安装且 SkinRenderBindings 的 HEAD 注册成功；③ **踩过的大坑**：`display.head` 或 `SpringHatRenderer` 的补偿姿态按“pose 单位 = 1/16 格”来算 —— 真实单位是 1 格，几何会被放大 16 倍并落到玩家身体里/地面以下，表现就是“装备后没任何反应”（衣柜 2D 图标仍正常）。见 7.4。 |
 | 衣柜预览正常，回到世界第三人称完全不显示 | 旧版把世界渲染错误地绑定到 `HEAD` 槽里的底物物品；1.0.8 起改为同步玩家的权威装备选择并由独立玩家层渲染，不再需要 `/give` 或手动佩戴。确认客户端与服务端都更新到同一版本。 |
 | 衣柜「默认外观」卡片不是屏障或默认时头上还有装饰 | 检查 `models/item/spring_hat.json` 是否使用 `minecraft:item/barrier`，并保留 `display.head.scale=[0,0,0]`。带皮肤组件时才应切换到弹簧帽模型。 |
 | 帽子显示但完全不动 | 物理只在客户端跑：确认客户端已装本包、`SpringHatPhysics.register()` 已执行，并确认服务端同步的装备状态是 `hat/spring_hat`。手动佩戴实物底物时则检查其皮肤组件。 |
@@ -731,12 +731,12 @@ JUnit 另检查手枪左右手的握把落点和枪口方向、手枪变体绑�
 - 客户端模型解析与动效包装：`哈比列车抽奖补齐/src/main/java/com/habitrain/lottery/client/SkinClient.java`
   与 `SkinAnimationModels.java`、`mixin/client/IndependentSkinRendererMixin.java`
 - 特效接线：`哈比列车抽奖补齐/src/main/java/com/habitrain/lottery/bridge/SkinEffectRuntime.java`、
-  `mixin/GrenadeImpactEffectMixin.java`、`client/SkinTrailTicker.java`
+  `HabiLotteryMod.java`、`client/SkinTrailTicker.java`
 - 皮肤目录加载：`哈比列车抽奖补齐/src/main/java/com/habitrain/lottery/skin/SkinContentBootstrap.java`
 - 本包关键实现：
   - 物理：`src/main/java/com/mike/habitrainskins/client/spring/SpringHatPhysics.java`
   - 几何与实时渲染：`client/spring/SpringHatGeometry.java`、`client/spring/SpringHatRenderer.java`
-  - 头顶接管：`src/main/java/com/mike/habitrainskins/mixin/client/CustomHeadLayerMixin.java`
+  - 头顶接管：`src/main/java/com/mike/habitrainskins/client/SkinRenderBindings.java`
   - 底物与皮肤声明：`item/SpringHatItem.java`、`HabitrainSkinsItems.java`、`SpringHatSkin.java`、
     `BlackHoleGrenadeSkin.java`
   - 美术与预览：`tools/generate_black_hole_assets.py`、`tools/generate_spring_hat_assets.py`、

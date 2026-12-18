@@ -44,7 +44,8 @@ public final class HatPlayerLayer extends RenderLayer<AbstractClientPlayer, Play
     public void render(PoseStack pose, MultiBufferSource buffers, int light, AbstractClientPlayer player,
             float limbSwing, float limbSwingAmount, float partialTick, float ageInTicks,
             float netHeadYaw, float headPitch) {
-        if (WardrobePreviewMotion.rendering() || player.isBaby()) {
+        if (WardrobePreviewMotion.rendering() || player.isBaby()
+                || com.habitrain.lottery.api.skin.client.CustomSkinRenderPipeline.HIDE_VIRTUAL_HAT.invoker().hide(player)) {
             return;
         }
         ItemStack physicalHead = player.getItemBySlot(EquipmentSlot.HEAD);

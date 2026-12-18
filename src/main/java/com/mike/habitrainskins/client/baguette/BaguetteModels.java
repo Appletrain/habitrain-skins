@@ -1,6 +1,6 @@
 package com.mike.habitrainskins.client.baguette;
 
-import com.habitrain.lottery.client.SkinClient;
+import com.habitrain.lottery.api.skin.client.CustomSkinRenderPipeline;
 import com.mike.habitrainskins.BaguetteSkin;
 import com.mike.habitrainskins.HabitrainSkinsMod;
 import com.mojang.blaze3d.vertex.PoseStack;
@@ -29,7 +29,7 @@ public final class BaguetteModels {
             PoseStack poses, MultiBufferSource buffers, int light, int overlay) {
         if (!BaguetteSkin.matches(stack)) return false;
         BakedModel model = Minecraft.getInstance().getModelManager().getModel(STAGES[BaguetteSkin.stage(stack)]);
-        if (SkinClient.isMissing(model)) return false;
+        if (CustomSkinRenderPipeline.client().isMissing(model)) return false;
         poses.pushPose();
         try {
             model.getTransforms().getTransform(context).apply(left, poses);

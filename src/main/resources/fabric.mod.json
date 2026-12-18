@@ -25,7 +25,6 @@
     ]
   },
   "mixins": [
-    "habitrain_skins.mixins.json",
     {
       "config": "habitrain_skins.client.mixins.json",
       "environment": "client"
@@ -36,7 +35,7 @@
     "minecraft": "~1.21.1",
     "java": ">=21",
     "fabric-api": "*",
-    "habitrain_lottery": ">=1.2.0",
+    "habitrain_lottery": ">=1.3.0",
     "player-animator": ">=2.0.4"
   },
   "custom": {

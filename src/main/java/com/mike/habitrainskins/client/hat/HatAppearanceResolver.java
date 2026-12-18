@@ -3,7 +3,6 @@ package com.mike.habitrainskins.client.hat;
 import com.habitrain.lottery.api.skin.SkinItems;
 import com.mike.habitrainskins.HabitrainSkinsItems;
 import com.mike.habitrainskins.client.WardrobePreviewMotion;
-import com.mike.habitrainskins.mixin.client.HatEquipmentApiInvoker;
 import net.fabricmc.api.EnvType;
 import net.fabricmc.api.Environment;
 import net.fabricmc.loader.api.FabricLoader;
@@ -66,7 +65,7 @@ public final class HatAppearanceResolver {
                 || entry != null && entry.startsWith("hat/");
     }
 
-    /** Only this vanilla head-item branch is wrapped by our CustomHeadLayer mixin. */
+    /** Only this vanilla head-item branch is wrapped by the shared head layer. */
     public static boolean usesPhysicalHeadModel(ItemStack stack) {
         return managedHat(stack) && !(stack.getItem() instanceof ArmorItem)
                 && !(stack.getItem() instanceof BlockItem block && block.getBlock() instanceof AbstractSkullBlock);
@@ -117,7 +116,7 @@ public final class HatAppearanceResolver {
             // Resolve identity only after visibility: concealed players must never fall back
             // to their real hats, even if the substituted owner has no cached equipment.
             boolean concealed = isDisguised(player)
-                    || HatEquipmentApiInvoker.habitrain_skins$isConcealedByFixedSkin(player)
+                    || io.wifi.starrailexpress.hat.HatEquipmentApi.isConcealedByFixedSkin(player)
                     || isUnresolvedJebShuffle(player);
             UUID owner = hiddenFromViewer || concealed
                     ? null

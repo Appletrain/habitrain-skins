@@ -1,104 +1,36 @@
-import org.objectweb.asm.ClassReader
-import org.objectweb.asm.tree.ClassNode
-import org.objectweb.asm.tree.MethodInsnNode
-
-initscript {
-    repositories { mavenCentral() }
-    dependencies { classpath 'org.ow2.asm:asm-tree:9.9' }
-}
-
-// ./gradlew -I tools/verify-release-mixins.gradle build
-// Inspect the shipped intermediary jar against the real upstream release, not dev classes.
+// ./gradlew -I tools/verify-release-mixins.gradle build --no-daemon
+// Inspect the production jar. Preview bytecode may never escape the isolated workbench.
 allprojects {
-    afterEvaluate {
-        def verification = tasks.register('verifyReleaseMixins') {
+    afterEvaluate { project ->
+        def verify = tasks.register('verifyReleaseMixins') {
             dependsOn tasks.named('remapJar')
             doLast {
-                def release = new java.util.jar.JarFile(tasks.named('remapJar').get().archiveFile.get().asFile)
-                def upstreamCandidates = fileTree('../star-rail-express/build/libs') {
-                    include 'star_rail_express-*.jar'
-                    exclude '*-dev.jar', '*-sources.jar'
-                }.files
-                def upstreamFile = upstreamCandidates.max { it.name }
-                if (upstreamFile == null) {
-                    throw new GradleException('Missing upstream star_rail_express-*.jar in ../star-rail-express/build/libs')
-                }
-                def upstream = new java.util.jar.JarFile(upstreamFile)
-                try {
-                    def read = { jar, String name ->
-                        def node = new ClassNode()
-                        def entry = jar.getJarEntry(name + '.class')
-                        assert entry != null: "Missing class: ${name}"
-                        jar.getInputStream(entry).withCloseable { new ClassReader(it).accept(node, 0) }
-                        node
+                def artifact = tasks.named('remapJar').get().archiveFile.get().asFile
+                new java.util.jar.JarFile(artifact).withCloseable { jar ->
+                    def entries = jar.entries().collect { it.name }
+                    assert !entries.any { it.toLowerCase(Locale.ROOT).contains('workbench') }
+                    def path = 'com/mike/habitrainskins/'
+                    def read = { name ->
+                        def entry = jar.getJarEntry(path + name + '.class')
+                        assert entry != null: "Missing " + name
+                        jar.getInputStream(entry).withCloseable { new String(it.readAllBytes(), 'ISO-8859-1') }
                     }
-                    def values = { annotation ->
-                        def result = [:]
-                        def list = annotation.values ?: []
-                        for (int i = 0; i < list.size(); i += 2) result[list[i]] = list[i + 1]
-                        result
+                    def adapters = entries.findAll { it.startsWith(path + 'mixin/') && it.endsWith('.class') && !it.contains('$') }
+                    assert adapters == [path + 'mixin/client/ClawCameraMixin.class']
+                    def camera = read('mixin/client/ClawCameraMixin')
+                    assert camera.contains('net/minecraft/class_4184') && !camera.contains('net/minecraft/client/Camera')
+                    def bindings = read('client/SkinRenderBindings')
+                    ['CustomSkinRenderPipeline', 'registerWeaponRenderer', 'registerBackRenderer', 'HEAD', 'HAND',
+                     'SHOT', 'SOUND', 'HIDE_ARM_ARMOR', 'BODY_YAW', 'AFTER_SETUP'].each { name ->
+                        assert bindings.contains(name): "Missing skin hook " + name
                     }
-                    def check = { String mixin, String target, String handler ->
-                        def node = read(release, 'com/mike/habitrainskins/mixin/' + mixin)
-                        def targetNode = read(upstream, target)
-                        def method = node.methods.find { it.name == handler }
-                        assert method != null
-                        def injection = method.visibleAnnotations.find {
-                            it.desc.endsWith('/Inject;') || it.desc.endsWith('/WrapOperation;')
-                        }
-                        assert injection != null
-                        def annotation = values(injection)
-                        def matched = []
-                        annotation.method.each { selector ->
-                            assert !selector.contains('Lnet/minecraft/world/')
-                            def candidates = targetNode.methods.findAll {
-                                selector == it.name || selector == it.name + it.desc
-                            }
-                            assert !candidates.empty: "${mixin}: ${selector} does not exist in release ${target}"
-                            matched.addAll(candidates)
-                        }
-                        def ats = annotation.at instanceof List ? annotation.at : [annotation.at]
-                        ats.findAll { it != null }.each { at ->
-                            def point = values(at)
-                            if (point.value == 'INVOKE') {
-                                assert matched.any { candidate ->
-                                    candidate.instructions.toArray().any { instruction ->
-                                        instruction instanceof MethodInsnNode &&
-                                            point.target == 'L' + instruction.owner + ';' + instruction.name + instruction.desc
-                                    }
-                                }: "${mixin}: invocation ${point.target} does not exist in selected release methods"
-                            }
-                        }
-                        logger.lifecycle("RELEASE_MIXIN_OK: ${mixin} / ${handler}")
-                    }
-                    check('AstralKillMixin', 'io/wifi/starrailexpress/game/GameUtils', 'habitrain_skins$confirmedKill')
-                    check('BaguetteHitMixin', 'io/wifi/starrailexpress/game/GameUtils', 'habitrain_skins$batContact')
-                    def hatInvoker = read(release, 'com/mike/habitrainskins/mixin/client/HatEquipmentApiInvoker')
-                            .methods.find { it.name == 'habitrain_skins$isConcealedByFixedSkin' }
-                    def invokerAnnotation = hatInvoker.visibleAnnotations.find { it.desc.endsWith('/Invoker;') }
-                    def hatApi = read(upstream, 'io/wifi/starrailexpress/hat/HatEquipmentApi')
-                    def selector = values(invokerAnnotation).value
-                    assert hatApi.methods.any { it.name == selector && it.desc == hatInvoker.desc && (it.access & 8) != 0 }
-                    logger.lifecycle('RELEASE_MIXIN_OK: HatEquipmentApiInvoker / fixed-disguise signature')
-
-                    def shotAccessor = read(release, 'com/mike/habitrainskins/mixin/client/PistolShotPayloadAccessor')
-                            .methods.find { it.name == 'habitrain_skins$shooterId' }
-                    def accessorAnnotation = shotAccessor.visibleAnnotations.find { it.desc.endsWith('/Accessor;') }
-                    def shotPayload = read(upstream, 'io/wifi/starrailexpress/network/original/ShootMuzzleS2CPayload')
-                    def shotField = values(accessorAnnotation).value
-                    assert shotPayload.fields.any { it.name == shotField && it.desc == 'I' }
-                    logger.lifecycle('RELEASE_MIXIN_OK: PistolShotPayloadAccessor / shooterId field')
-
-                    ['RevolverItem', 'StandardRevolverItem', 'DerringerItem'].each { gunClass ->
-                        check('client/UspVanillaFlashMixin', 'io/wifi/starrailexpress/content/item/' + gunClass,
-                                'habitrain_skins$uspFlash')
-                    }
-                } finally {
-                    release.close()
-                    upstream.close()
+                    assert read('client/HabitrainSkinsClient').contains('SkinRenderBindings')
+                    assert read('HabitrainSkinsMod').contains('AFTER_KILL')
+                    assert read('HabitrainSkinsMod').contains('BEFORE_STANDARD_REQUEST')
+                    logger.lifecycle('Release camera remap, skin dispatch and workbench isolation OK')
                 }
             }
         }
-        tasks.named('check') { dependsOn verification }
+        tasks.named('check') { dependsOn verify }
     }
 }

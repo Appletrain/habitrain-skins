@@ -11,16 +11,10 @@ afterEvaluate { project ->
         maven { url = "https://maven.bawnorton.com/releases" }
     }
     dependencies {
-        if (project.hasProperty('hatSmoke') || project.hasProperty('importedSmoke')) {
-            configurations.modImplementation.dependencies.removeAll { dep ->
-                dep instanceof org.gradle.api.artifacts.FileCollectionDependency && dep.files.files.any {
-                    it.name.startsWith('habitrain_lottery-')
-                }
-            }
-            def lotteryProperties = new Properties()
-            file('../habitrain-lottery/gradle.properties').withInputStream { lotteryProperties.load(it) }
-            modImplementation files("../habitrain-lottery/build/libs/habitrain_lottery-${lotteryProperties.mod_version}.jar")
-        }
+        // Smoke and workbench need the full upstream implementation for the client launch.
+        def lotteryProperties = new Properties()
+        file('../habitrain-lottery/gradle.properties').withInputStream { lotteryProperties.load(it) }
+        modCompileOnly files("../habitrain-lottery/build/libs/habitrain_lottery-" + lotteryProperties.mod_version + ".jar")
         def sreDev = fileTree('../star-rail-express/build/devlibs') {
             include 'star_rail_express-*-dev.jar'
         }.files.max { it.name }

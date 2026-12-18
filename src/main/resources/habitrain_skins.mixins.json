@@ -1,7 +1,0 @@
-{
-  "required": true,
-  "package": "com.mike.habitrainskins.mixin",
-  "compatibilityLevel": "JAVA_21",
-  "mixins": ["AstralKillMixin", "BaguetteHitMixin"],
-  "injectors": { "defaultRequire": 1 }
-}
