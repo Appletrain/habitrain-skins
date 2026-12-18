@@ -60,10 +60,8 @@ public final class McsKnifeAnimation {
     /** Isolated so the optional upstream API is only resolved when SRE is installed. */
     private static final class UpstreamCharge {
         static int duration(AbstractClientPlayer player) {
-            var chargeable = io.wifi.starrailexpress.api.ChargeableItemRegistry
-                    .getChargeable(player.getMainHandItem().getItem());
-            return chargeable == null ? McsKnifeTimeline.CHARGE_TICKS
-                    : Math.max(1, chargeable.getMaxChargeTime(player.getMainHandItem(), player));
+            return io.wifi.starrailexpress.contract.client.ClientCosmetics.current()
+                    .mainHandChargeTicks(player, McsKnifeTimeline.CHARGE_TICKS);
         }
     }
 

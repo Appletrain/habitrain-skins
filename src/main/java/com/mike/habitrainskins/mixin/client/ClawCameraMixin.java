@@ -51,7 +51,7 @@ public abstract class ClawCameraMixin {
 
     private static final class UpstreamCameraPrefs {
         private static boolean isScreenShakeDisabled() {
-            return io.wifi.starrailexpress.SREClientConfig.instance().disableScreenShake;
+            return io.wifi.starrailexpress.contract.client.ClientCosmetics.current().disableScreenShake();
         }
     }
 }

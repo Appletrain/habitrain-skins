@@ -84,76 +84,13 @@ public final class HatAppearanceResolver {
         return HatClientState.renderStack(HatClientState.entryOf(view.owner()));
     }
 
-    /** Isolated class so JVM verification never resolves optional SRE/NoellesRoles imports when absent. */
+    /** Isolate optional client linkage from vanilla-only and workbench loads. */
     private static final class UpstreamBridge {
-        private static final java.lang.invoke.MethodHandle GET_MODIFIER_COMPONENT;
-        private static final java.lang.invoke.MethodHandle IS_MODIFIER;
-        private static final Object JEB_MODIFIER;
-
-        static {
-            java.lang.invoke.MethodHandle getComp = null;
-            java.lang.invoke.MethodHandle isMod = null;
-            Object jeb = null;
-            try {
-                var lookup = java.lang.invoke.MethodHandles.publicLookup();
-                Class<?> compClass = Class.forName("org.agmas.harpymodloader.component.WorldModifierComponent");
-                Class<?> modClass = Class.forName("org.agmas.harpymodloader.modifiers.SREModifier");
-                Class<?> seMods = Class.forName("pro.fazeclan.river.stupid_express.constants.SEModifiers");
-                getComp = lookup.findStatic(compClass, "getInstance",
-                        java.lang.invoke.MethodType.methodType(compClass, net.minecraft.world.level.Level.class));
-                isMod = lookup.findVirtual(compClass, "isModifier",
-                        java.lang.invoke.MethodType.methodType(boolean.class, net.minecraft.world.entity.player.Player.class, modClass));
-                jeb = seMods.getField("JEB_").get(null);
-            } catch (ReflectiveOperationException | LinkageError ignored) {
-            }
-            GET_MODIFIER_COMPONENT = getComp;
-            IS_MODIFIER = isMod;
-            JEB_MODIFIER = jeb;
-        }
-
-        private static HatDisplayPolicy.View resolve(AbstractClientPlayer player, UUID viewerId, boolean hiddenFromViewer) {
-            var config = io.wifi.starrailexpress.SREClientConfig.instance();
-            // Resolve identity only after visibility: concealed players must never fall back
-            // to their real hats, even if the substituted owner has no cached equipment.
-            boolean concealed = isDisguised(player)
-                    || io.wifi.starrailexpress.hat.HatEquipmentApi.isConcealedByFixedSkin(player)
-                    || isUnresolvedJebShuffle(player);
-            UUID owner = hiddenFromViewer || concealed
-                    ? null
-                    : io.wifi.starrailexpress.hat.HatEquipmentApi.resolveDisplayedOwnerUuid(player);
-            return HatDisplayPolicy.resolve(player.getUUID(), viewerId, owner,
-                    false, config.hideAllHats, config.showOwnHatOnly, player.isInvisible(), hiddenFromViewer, concealed);
-        }
-
-        private static boolean isDisguised(AbstractClientPlayer player) {
-            try {
-                return player.hasEffect(org.agmas.noellesroles.init.ModEffects.DISGUISE);
-            } catch (RuntimeException | LinkageError ignored) {
-                return false;
-            }
-        }
-
-        /**
-         * Guard the initial 0-5s jeb_ shuffle window before JEB_SHUFFLED_PLAYER_ENTRIES_CACHE
-         * receives a target UUID; without this, resolveDisplayedOwnerUuid falls back to player.getUUID().
-         */
-        private static boolean isUnresolvedJebShuffle(AbstractClientPlayer player) {
-            if (GET_MODIFIER_COMPONENT == null || IS_MODIFIER == null || JEB_MODIFIER == null) return false;
-            try {
-                if (io.wifi.starrailexpress.SRE.isLobby || io.wifi.starrailexpress.client.SREClient.isInLobby) {
-                    return false;
-                }
-                if (org.agmas.noellesroles.client.NoellesrolesClient.JEB_SHUFFLED_PLAYER_ENTRIES_CACHE
-                        .get(player.getUUID()) != null) {
-                    return false;
-                }
-                var level = player.level();
-                if (level == null) return false;
-                Object modifiers = GET_MODIFIER_COMPONENT.invoke(level);
-                return modifiers != null && (boolean) IS_MODIFIER.invoke(modifiers, player, JEB_MODIFIER);
-            } catch (Throwable ignored) {
-                return false;
-            }
+        private static HatDisplayPolicy.View resolve(AbstractClientPlayer player, UUID viewer, boolean hidden) {
+            UUID owner = hidden ? null : io.wifi.starrailexpress.contract.client.ClientCosmetics.current()
+                    .visibleHatOwner(player, viewer);
+            return HatDisplayPolicy.resolve(player.getUUID(), viewer, owner, false, false, false,
+                    player.isInvisible(), hidden, owner == null);
         }
     }
 }
