@@ -16,9 +16,11 @@ allprojects {
                         jar.getInputStream(entry).withCloseable { new String(it.readAllBytes(), 'ISO-8859-1') }
                     }
                     def adapters = entries.findAll { it.startsWith(path + 'mixin/') && it.endsWith('.class') && !it.contains('$') }
-                    assert adapters == [path + 'mixin/client/ClawCameraMixin.class']
-                    def camera = read('mixin/client/ClawCameraMixin')
-                    assert camera.contains('net/minecraft/class_4184') && !camera.contains('net/minecraft/client/Camera')
+                    assert adapters.isEmpty()
+                    assert !entries.any { it.endsWith('.mixins.json') }
+                    def camera = read('client/SkinCameraBootstrap')
+                    assert camera.contains('ClientCameraCutRegistry') && camera.contains('registerImpulse')
+                    assert camera.contains('ClawAnimation') && camera.contains('AstralWandAnimation')
                     def bindings = read('client/SkinRenderBindings')
                     ['CustomSkinRenderPipeline', 'registerWeaponRenderer', 'registerBackRenderer', 'HEAD', 'HAND',
                      'SHOT', 'SOUND', 'HIDE_ARM_ARMOR', 'BODY_YAW', 'AFTER_SETUP'].each { name ->

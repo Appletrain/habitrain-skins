@@ -454,10 +454,11 @@ tasks.register("verifySkinAssets") {
             }
         }
 
-        // ⑤ 头饰必须使用统一管线，生产包仅保留本地镜头适配器。
-        def mixinConfig = new File(resourcesDir, "habitrain_skins.client.mixins.json")
-        if (!mixinConfig.isFile() || new groovy.json.JsonSlurper().parse(mixinConfig).client != ['ClawCameraMixin']) {
-            problems << "生产客户端只允许 ClawCameraMixin".toString()
+        // ⑤ 头饰和镜头均通过公共客户端接口接入。
+        def fabricMetadata = slurper.parse(new File(resourcesDir, "fabric.mod.json"))
+        if (fabricMetadata.mixins || fileTree(resourcesDir).matching { include '**/*.mixins.json' }.files
+                || !fabricMetadata.entrypoints['sre:role_client_bootstrap']?.contains('com.mike.habitrainskins.client.SkinCameraBootstrap')) {
+            problems << "客户端必须使用 SkinCameraBootstrap，禁止打包生产 Mixin"
         }
         def bindings = file("src/main/java/com/mike/habitrainskins/client/SkinRenderBindings.java")
         if (!bindings.isFile() || !bindings.getText("UTF-8").contains("CustomSkinRenderPipeline.HEAD.register")) {
@@ -530,7 +531,7 @@ tasks.register("verifySkinAssets") {
             throw new GradleException("皮肤资源自检失败：\n  - " + problems.join("\n  - "))
         }
         logger.lifecycle("皮肤资源自检通过：模型 JSON、rotation 离散合法值、贴图引用、皮肤资源成套性、帽子底物标签、"
-                + "客户端 mixin 配置与帽子头顶落点均正常")
+                + "客户端镜头入口与帽子头顶落点均正常")
     }
 }
 

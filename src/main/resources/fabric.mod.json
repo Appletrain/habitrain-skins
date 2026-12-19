@@ -14,6 +14,7 @@
   "license": "MIT",
   "environment": "*",
   "entrypoints": {
+    "sre:role_client_bootstrap": ["com.mike.habitrainskins.client.SkinCameraBootstrap"],
     "main": [
       "com.mike.habitrainskins.HabitrainSkinsMod"
     ],
@@ -24,12 +25,6 @@
       "com.mike.habitrainskins.HabitrainSkinsRegistrar"
     ]
   },
-  "mixins": [
-    {
-      "config": "habitrain_skins.client.mixins.json",
-      "environment": "client"
-    }
-  ],
   "depends": {
     "fabricloader": ">=0.18.1",
     "minecraft": "~1.21.1",
