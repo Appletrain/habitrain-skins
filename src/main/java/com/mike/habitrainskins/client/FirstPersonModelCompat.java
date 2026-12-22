@@ -18,15 +18,18 @@ public final class FirstPersonModelCompat {
 
     private FirstPersonModelCompat() { }
 
+    static boolean enabledFor(AbstractClientPlayer player) {
+        return FIRSTPERSON_LOADED && player != null && player == Minecraft.getInstance().player
+                && Minecraft.getInstance().options.getCameraType().isFirstPerson() && active(ENABLED);
+    }
+
     /**
      * The animation mode is the registration point: every current and future skin
      * that supplies a Player Animator third-person-model first-person pose is covered.
      * The other mod is optional and its F6 toggle is checked for each render pass.
      */
     public static boolean hideBodyArms(AbstractClientPlayer player) {
-        if (!FIRSTPERSON_LOADED || player == null || player != Minecraft.getInstance().player
-                || !Minecraft.getInstance().options.getCameraType().isFirstPerson()
-                || !active(ENABLED) || !active(RENDERING_PLAYER)) return false;
+        if (!enabledFor(player) || !active(RENDERING_PLAYER)) return false;
         if (com.mike.habitrainskins.client.usp.UspPistolModels.rig(
                 com.mike.habitrainskins.client.pistol.ImportedPistol.of(player.getMainHandItem())) != null) return true;
         if (com.mike.habitrainskins.client.knife.McsKnifeModels.rig(

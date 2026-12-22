@@ -25,6 +25,7 @@ import com.mike.habitrainskins.client.usp.UspPistolModels;
 import com.mike.habitrainskins.client.usp.UspRenderer;
 import com.mike.habitrainskins.client.wand.AstralWandAnimation;
 import com.mike.habitrainskins.client.wand.AstralWandRenderer;
+import com.mojang.math.Axis;
 import dev.kosmx.playerAnim.api.firstPerson.FirstPersonMode;
 import io.wifi.starrailexpress.contract.client.ClientWeaponEffectEvents;
 import io.wifi.starrailexpress.contract.client.PlayerLayerEvents;
@@ -36,6 +37,7 @@ import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.Items;
@@ -70,13 +72,31 @@ final class SkinRenderBindings {
                 AstralWandAnimation.pop(wand);
             }
         });
+        // FirstPerson Model can cancel renderArmWithItem before Lottery dispatches HAND.
+        PlayerPoseRenderRegistry.BEFORE_HANDS.register((partial, poses, buffers, player, light) -> {
+            if (!renderPistolBeforeHands(player)) return;
+            poses.pushPose();
+            try {
+                // Vanilla applies these rotations between renderHandsWithItems and renderArmWithItem.
+                float xBob = Mth.lerp(partial, player.xBobO, player.xBob);
+                float yBob = Mth.lerp(partial, player.yBobO, player.yBob);
+                poses.mulPose(Axis.XP.rotationDegrees((player.getViewXRot(partial) - xBob) * 0.1F));
+                poses.mulPose(Axis.YP.rotationDegrees((player.getViewYRot(partial) - yBob) * 0.1F));
+                UspRenderer.firstPerson(player, poses, buffers, light);
+            } finally {
+                poses.popPose();
+            }
+        });
+        // With vanilla hands enabled, FirstPerson Model may draw an extra empty offhand directly.
+        CustomSkinRenderPipeline.HIDE_ARM.register(entity -> entity instanceof AbstractClientPlayer player
+                && player.getOffhandItem().isEmpty() && renderPistolBeforeHands(player));
         CustomSkinRenderPipeline.HAND.register((player, partial, pitch, hand, swing, stack, equip, poses, buffers, light) -> {
             if (!player.isAlive() || player.isSpectator()) return false;
             var main = player.getMainHandItem();
             var pistol = ImportedPistol.of(main);
             if (pistol != null) {
-                return hand == InteractionHand.MAIN_HAND ? UspRenderer.firstPerson(player, poses, buffers, light)
-                        : stack.isEmpty() && UspPistolModels.rig(pistol) != null;
+                if (hand != InteractionHand.MAIN_HAND) return stack.isEmpty() && UspPistolModels.rig(pistol) != null;
+                return renderPistolBeforeHands(player) || UspRenderer.firstPerson(player, poses, buffers, light);
             }
             var id = McsKnifeSkins.id(main);
             return id != null && (hand == InteractionHand.MAIN_HAND
@@ -123,6 +143,11 @@ final class SkinRenderBindings {
                     elytra.renderToBuffer(poses, buffers.getBuffer(ELYTRA_TEXTURE), light, OverlayTexture.NO_OVERLAY);
                     return true;
                 });
+    }
+
+    private static boolean renderPistolBeforeHands(AbstractClientPlayer player) {
+        return FirstPersonModelCompat.enabledFor(player) && player.isAlive() && !player.isSpectator()
+                && UspPistolModels.rig(ImportedPistol.of(player.getMainHandItem())) != null;
     }
 
     private static ElytraModel<AbstractClientPlayer> elytra;

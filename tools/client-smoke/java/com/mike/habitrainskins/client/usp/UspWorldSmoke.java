@@ -4,7 +4,10 @@ import com.habitrain.lottery.api.skin.SkinItems;
 import com.habitrain.lottery.client.SkinClient;
 import com.mike.habitrainskins.HabitrainSkinsMod;
 import com.mike.habitrainskins.HabitrainSkinsSounds;
+import com.mike.habitrainskins.client.StandaloneMeshRenderDispatcher;
+import com.mike.habitrainskins.client.pistol.ImportedPistol;
 import com.mojang.authlib.GameProfile;
+import io.wifi.starrailexpress.contract.client.ClientWeaponEffectEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.minecraft.Util;
 import net.minecraft.client.CameraType;
@@ -89,13 +92,11 @@ public final class UspWorldSmoke {
         if (wardrobePhase > 0) { tickWardrobe(client); return; }
         if (client.screen instanceof net.minecraft.client.gui.screens.PauseScreen) client.setScreen(null);
         if (client.player.getY()<100 || client.screen!=null || client.getOverlay()!=null
-                || !(com.mike.habitrainskins.client.pistol.ImportedPistol.of(client.player.getMainHandItem()) != null)) return;
+                || ImportedPistol.of(client.player.getMainHandItem()) == null) return;
         if (++ticks==1) {
             verifyGunshots(client);
             initialDamage=client.player.getMainHandItem().getDamageValue();
-            if (java.util.Arrays.stream(net.minecraft.client.renderer.ItemInHandRenderer.class.getDeclaredMethods())
-                    .noneMatch(m -> m.getName().contains("uspHand"))) throw new AssertionError("USP hand mixin missing");
-            UspAnimation.onShotPacket(client.player.getId());
+            ClientWeaponEffectEvents.SHOT.invoker().fired(client.player);
             if (!UspAnimation.frame(client.player).action().equals("shoot")) throw new AssertionError("Authoritative shot ignored");
         }
         client.player.setYRot(180); client.player.yRotO=180;
@@ -107,7 +108,7 @@ public final class UspWorldSmoke {
         int stage=(ticks-1)/20;
         if(stage>=CLIPS.length) {
             if(client.player.getMainHandItem().getDamageValue()!=initialDamage)throw new AssertionError("Visual state changed ammo");
-            HabitrainSkinsMod.LOGGER.info((DEAGLE ? "DEAGLE_" : "USP_")+"WORLD_OK: source mesh, two atlas textures, actual hand mixin, "
+            HabitrainSkinsMod.LOGGER.info((DEAGLE ? "DEAGLE_" : "USP_")+"WORLD_OK: source mesh, standalone textures, shared hand renderer, "
                     +"draw/shoot/reload/inspect, both hands, occupied offhand, third-person, "
                     +"suppressed local/remote gunshots, ordinary pistol unchanged, unchanged pistol damage");
             wardrobePhase = 1;
@@ -124,8 +125,30 @@ public final class UspWorldSmoke {
         client.options.setCameraType(stage>=9 ? CameraType.THIRD_PERSON_FRONT : CameraType.FIRST_PERSON);
         if(stage==10) client.player.setItemInHand(InteractionHand.OFF_HAND,new net.minecraft.world.item.ItemStack(Items.TORCH));
         freeze(client,CLIPS[stage],TIMES[stage]);
+        if (ticks % 20 == 19 && (stage == 1 || stage == 7)) verifyVisibleHands(client);
         if(ticks%20==19) Screenshot.grab(client.gameDirectory,SKIN_ID+"-"+stage+"-"+CLIPS[stage]+".png",
                 client.getMainRenderTarget(),message -> HabitrainSkinsMod.LOGGER.info((DEAGLE ? "DEAGLE_" : "USP_")+"CAPTURE: {}",message.getString()));
+    }
+
+    // The flat test world has a symmetric sky and floor. Compare mirrored pixels above the HUD
+    // so a missing viewmodel fails even when the inventory icon and baked meshes are correct.
+    private static void verifyVisibleHands(Minecraft client) {
+        try (var image = Screenshot.takeScreenshot(client.getMainRenderTarget())) {
+            int width = image.getWidth(), height = image.getHeight();
+            int different = 0, sampled = 0;
+            for (int y = height / 2; y < height * 7 / 8; y += 3) {
+                for (int x = width / 10; x < width * 9 / 20; x += 3) {
+                    int a = image.getPixelRGBA(x, y), b = image.getPixelRGBA(width - 1 - x, y);
+                    int delta = Math.abs((a & 255) - (b & 255)) + Math.abs((a >> 8 & 255) - (b >> 8 & 255))
+                            + Math.abs((a >> 16 & 255) - (b >> 16 & 255));
+                    if (delta > 120) different++;
+                    sampled++;
+                }
+            }
+            if (different < sampled / 20)
+                throw new AssertionError("Empty first-person view: " + SKIN_ID + " " + client.player.getMainArm());
+            HabitrainSkinsMod.LOGGER.info("PISTOL_VIEW_OK: {} {} {}/{}", SKIN_ID, client.player.getMainArm(), different, sampled);
+        }
     }
 
     /** Exercise the real SoundManager mixin and observe only events reaching the audio engine. */
@@ -152,10 +175,10 @@ public final class UspWorldSmoke {
             remote.getMainHandItem().remove(com.habitrain.lottery.skin.SkinComponents.CUSTOM_SOUND);
             String otherSkin = SKIN_ID.equals("deagle") ? "usp_s" : "deagle";
             remote.setItemInHand(InteractionHand.MAIN_HAND, SkinItems.styled("revolver", otherSkin));
-            var otherPistol = com.mike.habitrainskins.client.pistol.ImportedPistol.of(remote.getMainHandItem());
+            var otherPistol = ImportedPistol.of(remote.getMainHandItem());
             assertGunshot(client, heard, remote, otherPistol.distantShot);
             remote.getMainHandItem().set(com.habitrain.lottery.skin.SkinComponents.CUSTOM_SOUND, false);
-            UspAnimation.onShotPacket(remote.getId());
+            ClientWeaponEffectEvents.SHOT.invoker().fired(remote);
             if (!UspAnimation.frame(remote).action().equals("shoot"))
                 throw new AssertionError("Disabled skin sound suppressed its shot animation");
             assertGunshot(client, heard, remote, ResourceLocation.parse("starrailexpress:item.revolver.shoot"));
@@ -195,7 +218,7 @@ public final class UspWorldSmoke {
                 else if (stablePreviewState != state || previewStartedAt != time.getLong(state))
                     throw new AssertionError("Empty-hand wardrobe restarted USP draw on a game tick");
                 if (wardrobeTicks < 50) return;
-                if (Util.getMillis() - previewStartedAt < UspPistolModels.rig(com.mike.habitrainskins.client.pistol.ImportedPistol.of(SkinItems.styled("revolver", SKIN_ID))).duration("draw") * 1000)
+                if (Util.getMillis() - previewStartedAt < UspPistolModels.rig(ImportedPistol.of(SkinItems.styled("revolver", SKIN_ID))).duration("draw") * 1000)
                     throw new AssertionError("Wardrobe animation never advanced through draw");
                 Screenshot.grab(client.gameDirectory, SKIN_ID+"-wardrobe-empty-hand.png", client.getMainRenderTarget(),
                         message -> HabitrainSkinsMod.LOGGER.info((DEAGLE ? "DEAGLE_" : "USP_")+"CAPTURE: {}", message.getString()));
@@ -281,11 +304,14 @@ public final class UspWorldSmoke {
             if(SkinClient.isMissing(model))throw new AssertionError("USP model missing");
             var quads=model.getQuads(null,null,RandomSource.create());
             if(quads.size()<(DEAGLE ? 1700 : 3000))throw new AssertionError("USP detail lost: "+quads.size());
-            var textures=quads.stream().map(q->q.getSprite().contents().name().toString()).collect(java.util.stream.Collectors.toSet());
-            if (DEAGLE ? !textures.equals(java.util.Set.of("habitrain_skins:item/skins/revolver/deagle"))
-                    : !textures.contains("habitrain_skins:item/skins/revolver/usp_s_silencer") || textures.size()!=2)
-                throw new AssertionError("Suppressor atlas texture missing: "+textures);
+            if (!(StandaloneMeshRenderDispatcher.unwrap(model) instanceof UspPistolModels))
+                throw new AssertionError("Missing standalone pistol mesh " + SKIN_ID + suffix);
         }
+        var pistol = DEAGLE ? ImportedPistol.DEAGLE : ImportedPistol.USP_S;
+        var resources = client.getResourceManager();
+        if (resources.getResource(pistol.texture).isEmpty()
+                || !DEAGLE && resources.getResource(pistol.attachment).isEmpty())
+            throw new AssertionError("Missing standalone pistol textures for " + SKIN_ID);
     }
 
     /** Freeze only the test fixture's clocks; this code is excluded from release jars. */
