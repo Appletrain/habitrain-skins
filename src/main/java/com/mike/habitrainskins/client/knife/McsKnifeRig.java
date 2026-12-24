@@ -25,15 +25,32 @@ public final class McsKnifeRig {
     private final int elbow, knife, hand, supportHand;
 
     public McsKnifeRig(JsonObject data) {
-        rig = new UspRig(data);
-        var grip = data.getAsJsonArray("itemGrip");
-        float scale = data.get("itemScale").getAsFloat();
+        this(new UspRig(data),
+                new Vector3f(
+                        data.getAsJsonArray("itemGrip").get(0).getAsFloat(),
+                        data.getAsJsonArray("itemGrip").get(1).getAsFloat(),
+                        data.getAsJsonArray("itemGrip").get(2).getAsFloat()),
+                data.get("itemScale").getAsFloat(),
+                data.get("itemRoll").getAsFloat());
+    }
+
+    public static McsKnifeRig readStreaming(java.io.Reader source) throws java.io.IOException {
+        java.util.Map<String, Object> extra = new java.util.HashMap<>();
+        UspRig rig = UspRig.readStreaming(source, extra);
+        Vector3f grip = (Vector3f) extra.getOrDefault("itemGrip", new Vector3f());
+        float scale = extra.containsKey("itemScale") ? (Float) extra.get("itemScale") : 1.0f;
+        float roll = extra.containsKey("itemRoll") ? (Float) extra.get("itemRoll") : 0.0f;
+        return new McsKnifeRig(rig, grip, scale, roll);
+    }
+
+    private McsKnifeRig(UspRig rig, Vector3f grip, float scale, float itemRoll) {
+        this.rig = rig;
         itemBasis = new Matrix4f().translate(8, 4, 8)
-                .rotateZ(data.get("itemRoll").getAsFloat() * (float) Math.PI / 180)
+                .rotateZ(itemRoll * (float) Math.PI / 180)
                 .scale(-scale, -scale, scale)
-                .translate(-grip.get(0).getAsFloat(), -grip.get(1).getAsFloat(), -grip.get(2).getAsFloat())
+                .translate(-grip.x, -grip.y, -grip.z)
                 .mul(new Matrix4f(rig.pose("static_idle", 0, "", 0)[rig.index("knife")]).invert());
-        itemGrip = new Vector3f(grip.get(0).getAsFloat(), grip.get(1).getAsFloat(), grip.get(2).getAsFloat());
+        itemGrip = new Vector3f(grip);
         idle = rig.localPose("static_idle", 0, "", 0);
         elbow = rig.index("right_elbow");
         knife = rig.index("knife");

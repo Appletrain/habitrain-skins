@@ -1,23 +1,36 @@
 package com.mike.habitrainskins.client.back;
 
 import com.google.gson.stream.JsonReader;
+import com.habitrain.lottery.api.skin.client.asset.AssetBudgetHints;
+import com.habitrain.lottery.api.skin.client.asset.LoadPriority;
+import com.habitrain.lottery.api.skin.client.asset.ManagedSkinAsset;
+import com.habitrain.lottery.api.skin.client.asset.PreparedAsset;
+import com.habitrain.lottery.api.skin.client.asset.SkinAssetApi;
+import com.habitrain.lottery.api.skin.client.asset.SkinAssetKey;
+import com.habitrain.lottery.api.skin.client.asset.SkinBoundsProvider;
 import com.mike.habitrainskins.AwpBackSkins;
 import com.mike.habitrainskins.HabitrainSkinsMod;
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
-import net.fabricmc.fabric.api.client.model.loading.v1.PreparableModelLoadingPlugin;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.ItemOverrides;
 import net.minecraft.client.renderer.block.model.ItemTransforms;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
@@ -25,96 +38,166 @@ import java.io.IOException;
 import java.io.Reader;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 
-/** Atlas-backed static gun and scope mesh; the provider's FIXED transform mounts it on the torso. */
-public final class AwpBackModels implements BakedModel {
+/**
+ * On-demand AWP back skin proxy &amp; streaming loader.
+ *
+ * <p>Zero geometry or 2048x2048 textures are loaded at startup; background IO threads stream
+ * {@code geometry/back/<id>.json} via {@link JsonReader}, scale standalone PNGs via
+ * {@link SkinAssetApi#readAndScaleTexture} (auto-downsampling 2048-&gt;1024 on low-spec JVMs),
+ * and release standalone GPU textures cleanly when evicted.</p>
+ */
+public final class AwpBackModels implements BakedModel, SkinBoundsProvider {
     static final int FLOATS_PER_QUAD = 23;
     private static final ThreadLocal<Vector3f> NORMAL_SCRATCH = ThreadLocal.withInitial(Vector3f::new);
 
     /** Compact primitive buffer replacing ~30 MB of retained Gson AST nodes across 3 AWP meshes. */
-    public record MeshData(ResourceLocation[] textures, byte[] materials, float[] quadData, int quadCount) { }
+    public record MeshData(ResourceLocation[] textures, byte[] materials, float[] quadData, int quadCount, AABB bounds) { }
 
-    private static final class QuadBank {
-        private final MeshData mesh;
-        private volatile RenderType[] renderTypes;
-        private volatile List<BakedQuad> boundsQuads;
+    static final class AwpAsset implements ManagedSkinAsset {
+        final MeshData mesh;
+        final ResourceLocation[] gpuTextures;
+        final RenderType[] renderTypes;
+        final long vramBytes;
+        final long heapBytes;
 
-        QuadBank(MeshData mesh) {
+        AwpAsset(MeshData mesh, ResourceLocation[] gpuTextures, RenderType[] renderTypes, long vramBytes) {
             this.mesh = mesh;
+            this.gpuTextures = gpuTextures;
+            this.renderTypes = renderTypes;
+            this.vramBytes = vramBytes;
+            this.heapBytes = (long) mesh.quadData.length * 4L + mesh.materials.length + 512L;
         }
 
-        RenderType[] renderTypes() {
-            RenderType[] local = renderTypes;
-            if (local != null) return local;
-            synchronized (this) {
-                if (renderTypes == null) {
-                    ResourceLocation[] tex = mesh == null ? new ResourceLocation[0] : mesh.textures;
-                    RenderType[] built = new RenderType[tex.length];
-                    for (int i = 0; i < tex.length; i++) {
-                        ResourceLocation fullPath = tex[i].withPath("textures/" + tex[i].getPath() + ".png");
-                        built[i] = RenderType.entityCutoutNoCull(fullPath);
-                    }
-                    renderTypes = built;
+        @Override public long estimatedVramBytes() { return vramBytes; }
+        @Override public long estimatedHeapBytes() { return heapBytes; }
+
+        @Override
+        public void unload(TextureManager textures) {
+            if (textures == null) return;
+            for (ResourceLocation gpuId : gpuTextures) {
+                if (gpuId != null) {
+                    try {
+                        textures.release(gpuId);
+                    } catch (Throwable ignored) { }
                 }
-                return renderTypes;
             }
         }
+    }
 
-        List<BakedQuad> quads(TextureAtlasSprite fallbackSprite) {
-            List<BakedQuad> local = boundsQuads;
-            if (local != null) return local;
-            synchronized (this) {
-                if (boundsQuads == null) {
-                    boundsQuads = bakeBounds(mesh, fallbackSprite);
+    private static final class PreparedAwp implements PreparedAsset<AwpAsset> {
+        final String skinId;
+        final MeshData mesh;
+        final NativeImage[] images;
+        final long uploadBytes;
+        private boolean consumed;
+
+        PreparedAwp(String skinId, MeshData mesh, NativeImage[] images, long uploadBytes) {
+            this.skinId = skinId;
+            this.mesh = mesh;
+            this.images = images;
+            this.uploadBytes = uploadBytes;
+        }
+
+        @Override public long estimatedUploadBytes() { return uploadBytes; }
+
+        @Override
+        public AwpAsset commitOnRenderThread(TextureManager textures) {
+            consumed = true;
+            ResourceLocation[] gpuIds = new ResourceLocation[images.length];
+            RenderType[] types = new RenderType[images.length];
+            long vram = 0L;
+            for (int i = 0; i < images.length; i++) {
+                NativeImage img = images[i];
+                images[i] = null;
+                if (img == null) continue;
+                vram += (long) img.getWidth() * img.getHeight() * 4L;
+                ResourceLocation gpuId = ResourceLocation.fromNamespaceAndPath(
+                        HabitrainSkinsMod.MOD_ID, "ondemand/back/" + skinId + "/" + i);
+                DynamicTexture dyn = new DynamicTexture(img);
+                dyn.setFilter(false, false);
+                textures.register(gpuId, dyn);
+                gpuIds[i] = gpuId;
+                types[i] = RenderType.entityCutoutNoCull(gpuId);
+            }
+            return new AwpAsset(mesh, gpuIds, types, vram);
+        }
+
+        @Override
+        public void close() {
+            if (consumed) return;
+            consumed = true;
+            for (int i = 0; i < images.length; i++) {
+                if (images[i] != null) {
+                    images[i].close();
+                    images[i] = null;
                 }
-                return boundsQuads;
             }
         }
     }
 
     private final BakedModel base;
-    private final QuadBank bank;
+    private final String skinId;
+    private final String skinEntry;
 
-    private AwpBackModels(BakedModel base, QuadBank bank) {
+    private AwpBackModels(BakedModel base, String skinId) {
         this.base = base;
-        this.bank = bank;
+        this.skinId = skinId;
+        this.skinEntry = "back/" + skinId;
     }
 
     public static void register() {
-        PreparableModelLoadingPlugin.register((resources, executor) -> CompletableFuture.supplyAsync(() -> {
-            Map<String, MeshData> loaded = new HashMap<>();
+        SkinAssetApi.registerLoader(
+                HabitrainSkinsMod.MOD_ID,
+                def -> "back".equals(def.type()) && AwpBackSkins.IDS.contains(def.id()),
+                AwpBackModels::prepareAsync);
+
+        // Zero startup geometry parsing: only wrap the tiny empty display stub JSONs.
+        ModelLoadingPlugin.register(context -> {
             for (String id : AwpBackSkins.IDS) {
-                try (var reader = resources.openAsReader(ResourceLocation.fromNamespaceAndPath(
-                        HabitrainSkinsMod.MOD_ID, "geometry/back/" + id + ".json"))) {
-                    loaded.put(id, readMesh(reader));
-                } catch (Exception failure) {
-                    HabitrainSkinsMod.LOGGER.error("Cannot load AWP back appearance {}", id, failure);
+                context.addModels(AwpBackSkins.model(id));
+            }
+            context.modifyModelAfterBake().register(ModelModifier.WRAP_PHASE, (model, bake) -> {
+                var location = bake.resourceId();
+                if (model == null || location == null
+                        || !location.getNamespace().equals(HabitrainSkinsMod.MOD_ID)) return model;
+                for (String id : AwpBackSkins.IDS) {
+                    String path = AwpBackSkins.model(id).getPath();
+                    if (location.getPath().equals(path) || location.getPath().equals(path + "_in_hand")) {
+                        return new AwpBackModels(model, id);
+                    }
                 }
-            }
-            return Map.copyOf(loaded);
-        }, executor), (loaded, context) -> {
-            Map<String, QuadBank> banks = new HashMap<>();
-            for (var entry : loaded.entrySet()) {
-                banks.put(entry.getKey(), new QuadBank(entry.getValue()));
-            }
-            context.modifyModelAfterBake().register(ModelModifier.WRAP_PHASE,
-                    (model, bake) -> {
-                        var location = bake.resourceId();
-                        if (model == null || location == null
-                                || !location.getNamespace().equals(HabitrainSkinsMod.MOD_ID)) return model;
-                        for (String id : AwpBackSkins.IDS) {
-                            String path = AwpBackSkins.model(id).getPath();
-                            QuadBank bank = banks.get(id);
-                            if (bank != null && (location.getPath().equals(path) || location.getPath().equals(path + "_in_hand")))
-                                return new AwpBackModels(model, bank);
-                        }
-                        return model;
-                    });
+                return model;
+            });
         });
+    }
+
+    private static PreparedAwp prepareAsync(
+            SkinAssetKey key, ResourceManager resources, AssetBudgetHints hints) throws IOException {
+        String id = key.definition().id();
+        MeshData mesh;
+        try (Reader reader = resources.openAsReader(ResourceLocation.fromNamespaceAndPath(
+                HabitrainSkinsMod.MOD_ID, "geometry/back/" + id + ".json"))) {
+            mesh = readMesh(reader);
+        }
+        NativeImage[] images = new NativeImage[mesh.textures.length];
+        long bytes = 0L;
+        try {
+            for (int i = 0; i < mesh.textures.length; i++) {
+                ResourceLocation fullPath = mesh.textures[i].withPath("textures/" + mesh.textures[i].getPath() + ".png");
+                NativeImage img = SkinAssetApi.readAndScaleTexture(resources, fullPath, hints);
+                images[i] = img;
+                bytes += (long) img.getWidth() * img.getHeight() * 4L;
+            }
+            return new PreparedAwp(id, mesh, images, bytes);
+        } catch (Throwable failure) {
+            for (NativeImage img : images) {
+                if (img != null) img.close();
+            }
+            if (failure instanceof IOException io) throw io;
+            throw new IOException("Failed preparing AWP back skin " + id, failure);
+        }
     }
 
     public static MeshData readMesh(Reader source) throws IOException {
@@ -122,6 +205,8 @@ public final class AwpBackModels implements BakedModel {
         byte[] materials = new byte[512];
         float[] quadData = new float[512 * FLOATS_PER_QUAD];
         int quadCount = 0;
+        float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
 
         try (JsonReader reader = new JsonReader(source)) {
             reader.beginObject();
@@ -163,6 +248,15 @@ public final class AwpBackModels implements BakedModel {
                                             for (int c = 0; c < 5; c++) {
                                                 quadData[vOffset + c] = (float) reader.nextDouble();
                                             }
+                                            float vx = quadData[vOffset] / 16.0f;
+                                            float vy = quadData[vOffset + 1] / 16.0f;
+                                            float vz = quadData[vOffset + 2] / 16.0f;
+                                            if (vx < minX) minX = vx;
+                                            if (vy < minY) minY = vy;
+                                            if (vz < minZ) minZ = vz;
+                                            if (vx > maxX) maxX = vx;
+                                            if (vy > maxY) maxY = vy;
+                                            if (vz > maxZ) maxZ = vz;
                                             reader.endArray();
                                         }
                                         reader.endArray();
@@ -181,18 +275,26 @@ public final class AwpBackModels implements BakedModel {
             }
             reader.endObject();
         }
+        AABB bounds = minX == Float.POSITIVE_INFINITY
+                ? new AABB(0, 0, 0, 1, 1, 1)
+                : new AABB(minX, minY, minZ, maxX, maxY, maxZ);
         return new MeshData(
                 textures.toArray(ResourceLocation[]::new),
                 Arrays.copyOf(materials, quadCount),
                 Arrays.copyOf(quadData, quadCount * FLOATS_PER_QUAD),
-                quadCount);
+                quadCount,
+                bounds);
     }
 
     public void renderStandalone(PoseStack poses, MultiBufferSource buffers, int light, int overlay) {
-        MeshData mesh = bank.mesh;
-        if (mesh == null || mesh.quadCount == 0 || mesh.textures.length == 0) return;
-        RenderType[] types = bank.renderTypes();
-        if (types.length == 0) return;
+        AwpAsset asset = SkinAssetApi.getIfReady(skinEntry, AwpAsset.class);
+        if (asset == null) {
+            SkinAssetApi.requestLoad(skinEntry, LoadPriority.DYNAMIC);
+            return;
+        }
+        MeshData mesh = asset.mesh;
+        if (mesh == null || mesh.quadCount == 0 || asset.renderTypes.length == 0) return;
+        RenderType[] types = asset.renderTypes;
         PoseStack.Pose pose = poses.last();
         Matrix4f matrix = pose.pose();
         Vector3f normal = NORMAL_SCRATCH.get();
@@ -202,12 +304,14 @@ public final class AwpBackModels implements BakedModel {
         int maxMat = types.length - 1;
 
         for (int mat = 0; mat < types.length; mat++) {
+            RenderType rt = types[mat];
+            if (rt == null) continue;
             VertexConsumer consumer = null;
             for (int q = 0; q < quadCount; q++) {
                 int matIndex = Math.max(0, Math.min(maxMat, materials[q] & 0xFF));
                 if (matIndex != mat) continue;
                 if (consumer == null) {
-                    consumer = buffers.getBuffer(types[mat]);
+                    consumer = buffers.getBuffer(rt);
                 }
                 int offset = q * FLOATS_PER_QUAD;
                 pose.transformNormal(data[offset], data[offset + 1], data[offset + 2], normal);
@@ -225,34 +329,13 @@ public final class AwpBackModels implements BakedModel {
         }
     }
 
-    private static List<BakedQuad> bakeBounds(MeshData mesh, TextureAtlasSprite sprite) {
-        if (mesh == null || mesh.quadCount == 0) return List.of();
-        List<BakedQuad> baked = new ArrayList<>(mesh.quadCount);
-        float[] data = mesh.quadData;
-        for (int q = 0; q < mesh.quadCount; q++) {
-            int offset = q * FLOATS_PER_QUAD;
-            float nx = data[offset], ny = data[offset + 1], nz = data[offset + 2];
-            int packed = (Math.round(nx * 127) & 255) | ((Math.round(ny * 127) & 255) << 8)
-                    | ((Math.round(nz * 127) & 255) << 16);
-            int[] vertices = new int[32];
-            for (int v = 0; v < 4; v++) {
-                int vOffset = offset + 3 + v * 5;
-                vertices[v * 8] = Float.floatToRawIntBits(data[vOffset] / 16.0f);
-                vertices[v * 8 + 1] = Float.floatToRawIntBits(data[vOffset + 1] / 16.0f);
-                vertices[v * 8 + 2] = Float.floatToRawIntBits(data[vOffset + 2] / 16.0f);
-                vertices[v * 8 + 3] = -1;
-                vertices[v * 8 + 4] = Float.floatToRawIntBits(data[vOffset + 3]);
-                vertices[v * 8 + 5] = Float.floatToRawIntBits(data[vOffset + 4]);
-                vertices[v * 8 + 7] = packed;
-            }
-            baked.add(new BakedQuad(vertices, -1, Direction.getNearest(nx, ny, nz), sprite, true));
-        }
-        return List.copyOf(baked);
+    @Override
+    public @Nullable AABB localBounds() {
+        AwpAsset asset = SkinAssetApi.getIfReady(skinEntry, AwpAsset.class);
+        return asset == null ? null : asset.mesh.bounds;
     }
 
-    @Override public List<BakedQuad> getQuads(BlockState state, Direction side, RandomSource random) {
-        return side == null ? bank.quads(base.getParticleIcon()) : List.of();
-    }
+    @Override public List<BakedQuad> getQuads(BlockState state, Direction side, RandomSource random) { return List.of(); }
     @Override public boolean useAmbientOcclusion() { return false; }
     @Override public boolean isGui3d() { return true; }
     @Override public boolean usesBlockLight() { return base.usesBlockLight(); }

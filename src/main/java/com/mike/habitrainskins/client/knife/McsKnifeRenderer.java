@@ -32,6 +32,10 @@ public final class McsKnifeRenderer {
     private McsKnifeRenderer() { }
 
     private static RenderType renderType(String id) {
+        RenderType active = McsKnifeModels.activeRenderType(id);
+        if (active != null) {
+            return active;
+        }
         return RENDER_TYPES.computeIfAbsent(id, key -> RenderType.entityCutoutNoCull(
                 ResourceLocation.fromNamespaceAndPath(HabitrainSkinsMod.MOD_ID, "textures/item/skins/knife/" + key + ".png")));
     }

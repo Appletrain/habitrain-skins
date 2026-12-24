@@ -28,11 +28,237 @@ public final class UspRig {
     private final Matrix4f cachedShellShootOrigin;
 
     public UspRig(JsonObject data) {
-        itemGrip = data.has("item_grip") ? vector(data.get("item_grip"), 0) : null;
+        this(parseDom(data));
+    }
+
+    private record ParsedRig(
+            Vector3f itemGrip,
+            Set<String> hiddenBones,
+            List<Bone> bones,
+            Map<String, Integer> indices,
+            Map<String, Clip> clips) { }
+
+    private UspRig(ParsedRig parsed) {
+        this.itemGrip = parsed.itemGrip;
+        this.hiddenBones = parsed.hiddenBones;
+        this.bones = parsed.bones;
+        this.indices = parsed.indices;
+        this.clips = parsed.clips;
+        for (Bone bone : bones)
+            if (bone.parent != null && !indices.containsKey(bone.parent))
+                throw new IllegalArgumentException("Missing USP parent: " + bone.parent);
+        cachedDisplayBasis = computeDisplayBasis();
+        cachedFirstPersonBasis = computeFirstPersonBasis();
+        int shellIndex = index("shell");
+        cachedShellShootOrigin = shellIndex >= 0 && clips.containsKey("shoot")
+                ? new Matrix4f(pose("shoot", .0167f, "", 0)[shellIndex]) : null;
+    }
+
+    /** Streaming parser avoiding full Gson JsonObject DOM trees on background IO threads. */
+    public static UspRig readStreaming(java.io.Reader source) throws java.io.IOException {
+        return readStreaming(source, null);
+    }
+
+    /** Streaming parser that optionally captures extra top-level metadata fields (used by McsKnifeRig). */
+    public static UspRig readStreaming(java.io.Reader source, Map<String, Object> extraFieldsOut) throws java.io.IOException {
+        Vector3f itemGrip = null;
+        Set<String> hidden = new HashSet<>();
+        Map<String, Integer> parsedIndices = new HashMap<>();
+        List<Bone> parsedBones = new ArrayList<>();
+        Map<String, Clip> parsedClips = new LinkedHashMap<>();
+
+        try (com.google.gson.stream.JsonReader reader = new com.google.gson.stream.JsonReader(source)) {
+            reader.beginObject();
+            while (reader.hasNext()) {
+                String key = reader.nextName();
+                switch (key) {
+                    case "item_grip" -> itemGrip = readVector(reader, 0);
+                    case "hidden_bones" -> {
+                        reader.beginArray();
+                        while (reader.hasNext()) hidden.add(reader.nextString());
+                        reader.endArray();
+                    }
+                    case "bones" -> {
+                        reader.beginArray();
+                        while (reader.hasNext()) {
+                            Bone bone = readBone(reader);
+                            parsedIndices.put(bone.name(), parsedBones.size());
+                            parsedBones.add(bone);
+                        }
+                        reader.endArray();
+                    }
+                    case "animations" -> {
+                        reader.beginObject();
+                        while (reader.hasNext()) {
+                            String clipName = reader.nextName();
+                            parsedClips.put(clipName, readClip(reader));
+                        }
+                        reader.endObject();
+                    }
+                    case "itemGrip" -> {
+                        Vector3f v = readVector(reader, 0);
+                        if (extraFieldsOut != null) extraFieldsOut.put(key, v);
+                    }
+                    case "itemScale", "itemRoll" -> {
+                        float val = (float) reader.nextDouble();
+                        if (extraFieldsOut != null) extraFieldsOut.put(key, val);
+                    }
+                    default -> reader.skipValue();
+                }
+            }
+            reader.endObject();
+        }
+        return new UspRig(new ParsedRig(
+                itemGrip, Set.copyOf(hidden), List.copyOf(parsedBones),
+                Map.copyOf(parsedIndices), Map.copyOf(parsedClips)));
+    }
+
+    private static Bone readBone(com.google.gson.stream.JsonReader reader) throws java.io.IOException {
+        String name = "";
+        String parent = null;
+        Vector3f pivot = new Vector3f();
+        Vector3f rotation = new Vector3f();
+        int material = 0;
+        List<Face> faces = new ArrayList<>();
+        reader.beginObject();
+        while (reader.hasNext()) {
+            switch (reader.nextName()) {
+                case "name" -> name = reader.nextString();
+                case "parent" -> {
+                    if (reader.peek() == com.google.gson.stream.JsonToken.NULL) {
+                        reader.nextNull();
+                    } else {
+                        parent = reader.nextString();
+                    }
+                }
+                case "pivot" -> pivot = readVector(reader, 0);
+                case "rotation" -> rotation = readVector(reader, 0);
+                case "material" -> material = reader.nextInt();
+                case "quads" -> {
+                    reader.beginArray();
+                    while (reader.hasNext()) {
+                        float[][] vertices = new float[4][5];
+                        Vector3f normal = new Vector3f();
+                        reader.beginObject();
+                        while (reader.hasNext()) {
+                            switch (reader.nextName()) {
+                                case "vertices" -> {
+                                    reader.beginArray();
+                                    for (int i = 0; i < 4; i++) {
+                                        reader.beginArray();
+                                        for (int c = 0; c < 5; c++) vertices[i][c] = (float) reader.nextDouble();
+                                        reader.endArray();
+                                    }
+                                    reader.endArray();
+                                }
+                                case "normal" -> normal = readVector(reader, 0);
+                                default -> reader.skipValue();
+                            }
+                        }
+                        reader.endObject();
+                        faces.add(new Face(vertices, normal));
+                    }
+                    reader.endArray();
+                }
+                default -> reader.skipValue();
+            }
+        }
+        reader.endObject();
+        return new Bone(name, parent, pivot, rotation, material, List.copyOf(faces));
+    }
+
+    private static Clip readClip(com.google.gson.stream.JsonReader reader) throws java.io.IOException {
+        float length = 0f;
+        Map<String, Map<String, Track>> tracks = new HashMap<>();
+        reader.beginObject();
+        while (reader.hasNext()) {
+            switch (reader.nextName()) {
+                case "animation_length" -> length = (float) reader.nextDouble();
+                case "bones" -> {
+                    reader.beginObject();
+                    while (reader.hasNext()) {
+                        String boneName = reader.nextName();
+                        Map<String, Track> channels = new HashMap<>();
+                        reader.beginObject();
+                        while (reader.hasNext()) {
+                            String channelName = reader.nextName();
+                            channels.put(channelName, readTrack(reader));
+                        }
+                        reader.endObject();
+                        tracks.put(boneName, Map.copyOf(channels));
+                    }
+                    reader.endObject();
+                }
+                default -> reader.skipValue();
+            }
+        }
+        reader.endObject();
+        return new Clip(length, Map.copyOf(tracks));
+    }
+
+    private static Track readTrack(com.google.gson.stream.JsonReader reader) throws java.io.IOException {
+        List<Key> parsed = new ArrayList<>();
+        if (reader.peek() != com.google.gson.stream.JsonToken.BEGIN_OBJECT) {
+            Vector3f constant = readVector(reader, 0);
+            parsed.add(new Key(0, constant, constant, false));
+        } else {
+            reader.beginObject();
+            while (reader.hasNext()) {
+                float time = Float.parseFloat(reader.nextName());
+                if (reader.peek() != com.google.gson.stream.JsonToken.BEGIN_OBJECT) {
+                    Vector3f v = readVector(reader, 0);
+                    parsed.add(new Key(time, v, v, false));
+                } else {
+                    boolean smooth = false;
+                    Vector3f pre = null;
+                    Vector3f post = null;
+                    reader.beginObject();
+                    while (reader.hasNext()) {
+                        switch (reader.nextName()) {
+                            case "lerp_mode" -> smooth = "catmullrom".equals(reader.nextString());
+                            case "pre" -> pre = readVector(reader, 0);
+                            case "post" -> post = readVector(reader, 0);
+                            default -> reader.skipValue();
+                        }
+                    }
+                    reader.endObject();
+                    if (post == null) post = pre;
+                    if (pre == null) pre = post;
+                    if (pre == null) pre = post = new Vector3f();
+                    parsed.add(new Key(time, pre, post, smooth));
+                }
+            }
+            reader.endObject();
+            parsed.sort(java.util.Comparator.comparingDouble(Key::time));
+        }
+        if (parsed.isEmpty()) throw new IllegalArgumentException("Empty USP animation track");
+        return new Track(parsed.toArray(Key[]::new));
+    }
+
+    private static Vector3f readVector(com.google.gson.stream.JsonReader reader, float fallback) throws java.io.IOException {
+        com.google.gson.stream.JsonToken token = reader.peek();
+        if (token == com.google.gson.stream.JsonToken.NULL) {
+            reader.nextNull();
+            return new Vector3f(fallback);
+        }
+        if (token == com.google.gson.stream.JsonToken.BEGIN_ARRAY) {
+            reader.beginArray();
+            float x = (float) reader.nextDouble();
+            float y = (float) reader.nextDouble();
+            float z = (float) reader.nextDouble();
+            while (reader.hasNext()) reader.skipValue();
+            reader.endArray();
+            return new Vector3f(x, y, z);
+        }
+        float v = (float) reader.nextDouble();
+        return new Vector3f(v);
+    }
+
+    private static ParsedRig parseDom(JsonObject data) {
+        Vector3f itemGrip = data.has("item_grip") ? vector(data.get("item_grip"), 0) : null;
         Set<String> hidden = new HashSet<>();
         if (data.has("hidden_bones"))
             for (var bone : data.getAsJsonArray("hidden_bones")) hidden.add(bone.getAsString());
-        hiddenBones = Set.copyOf(hidden);
         Map<String, Integer> parsedIndices = new HashMap<>();
         List<Bone> parsed = new ArrayList<>();
         for (JsonElement element : data.getAsJsonArray("bones")) {
@@ -54,8 +280,6 @@ public final class UspRig {
                     vector(b.get("pivot"), 0), vector(b.get("rotation"), 0), b.get("material").getAsInt(),
                     List.copyOf(faces)));
         }
-        bones = List.copyOf(parsed);
-        indices = Map.copyOf(parsedIndices);
         Map<String, Clip> parsedClips = new LinkedHashMap<>();
         for (var entry : data.getAsJsonObject("animations").entrySet()) {
             var clip = entry.getValue().getAsJsonObject();
@@ -68,15 +292,8 @@ public final class UspRig {
             }
             parsedClips.put(entry.getKey(), new Clip(clip.get("animation_length").getAsFloat(), Map.copyOf(tracks)));
         }
-        clips = Map.copyOf(parsedClips);
-        for (Bone bone : bones)
-            if (bone.parent != null && !indices.containsKey(bone.parent))
-                throw new IllegalArgumentException("Missing USP parent: " + bone.parent);
-        cachedDisplayBasis = computeDisplayBasis();
-        cachedFirstPersonBasis = computeFirstPersonBasis();
-        int shellIndex = index("shell");
-        cachedShellShootOrigin = shellIndex >= 0 && clips.containsKey("shoot")
-                ? new Matrix4f(pose("shoot", .0167f, "", 0)[shellIndex]) : null;
+        return new ParsedRig(itemGrip, Set.copyOf(hidden), List.copyOf(parsed),
+                Map.copyOf(parsedIndices), Map.copyOf(parsedClips));
     }
 
     public List<Bone> bones() { return bones; }
@@ -209,6 +426,10 @@ public final class UspRig {
     /** Includes constant scalars, vectors, pre/post discontinuities and Catmull-Rom. */
     public static final class Track {
         private final Key[] keys;
+
+        Track(Key[] keys) {
+            this.keys = keys;
+        }
 
         public Track(JsonElement value) {
             List<Key> parsed = new ArrayList<>();

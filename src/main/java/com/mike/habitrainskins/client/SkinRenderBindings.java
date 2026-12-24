@@ -150,6 +150,10 @@ final class SkinRenderBindings {
                 && UspPistolModels.rig(ImportedPistol.of(player.getMainHandItem())) != null;
     }
 
+    static void clearSessionCaches() {
+        elytra = null;
+    }
+
     private static ElytraModel<AbstractClientPlayer> elytra;
     private static final RenderType ELYTRA_TEXTURE = RenderType.armorCutoutNoCull(
             ResourceLocation.withDefaultNamespace("textures/entity/elytra.png"));

@@ -1,53 +1,162 @@
 package com.mike.habitrainskins.client.usp;
 
-import com.google.gson.JsonParser;
+import com.habitrain.lottery.api.skin.client.asset.AssetBudgetHints;
+import com.habitrain.lottery.api.skin.client.asset.LoadPriority;
+import com.habitrain.lottery.api.skin.client.asset.ManagedSkinAsset;
+import com.habitrain.lottery.api.skin.client.asset.PreparedAsset;
+import com.habitrain.lottery.api.skin.client.asset.SkinAssetApi;
+import com.habitrain.lottery.api.skin.client.asset.SkinAssetKey;
+import com.habitrain.lottery.api.skin.client.asset.SkinBoundsProvider;
 import com.mike.habitrainskins.HabitrainSkinsMod;
 import com.mike.habitrainskins.client.pistol.ImportedPistol;
+import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelModifier;
-import net.fabricmc.fabric.api.client.model.loading.v1.PreparableModelLoadingPlugin;
 import net.minecraft.client.renderer.LightTexture;
 import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.client.renderer.block.model.BakedQuad;
 import net.minecraft.client.renderer.block.model.ItemOverrides;
 import net.minecraft.client.renderer.block.model.ItemTransforms;
+import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.client.resources.model.BakedModel;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
+import java.io.IOException;
+import java.io.Reader;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 
-/** Full arbitrary-rotation mesh in every item context; standalone GPU textures avoid block-atlas bloat. */
-public final class UspPistolModels implements BakedModel {
+/**
+ * On-demand arbitrary-rotation pistol skin proxy &amp; streaming loader ({@code usp_s} / {@code deagle}).
+ *
+ * <p>Zero startup rig JSON parsing or 2048x2048 texture uploads; background IO threads stream
+ * {@code geometry/<id>.json} via {@link UspRig#readStreaming}, scale standalone PNGs via
+ * {@link SkinAssetApi#readAndScaleTexture}, and release standalone GPU textures &amp; pose caches on unload.</p>
+ */
+public final class UspPistolModels implements BakedModel, SkinBoundsProvider {
     private static final int ACTION_CACHE_LIMIT = 32;
     private static final float ACTION_QUANTIZE_HZ = 60.0f;
     private static final int FLOATS_PER_QUAD = 23;
     private static final byte FLAG_ATTACHMENT = 1;
     private static final byte FLAG_ILLUMINATED = 2;
-    private static final Map<ImportedPistol, RenderType> BODY_TYPES = new EnumMap<>(ImportedPistol.class);
-    private static final Map<ImportedPistol, RenderType> ATTACHMENT_TYPES = new EnumMap<>(ImportedPistol.class);
     private static final ThreadLocal<Vector3f> NORMAL_SCRATCH = ThreadLocal.withInitial(Vector3f::new);
 
     private record ActionKey(String action, int quantizedTick) { }
-    private record BakedPose(byte[] flags, float[] quadData, int quadCount) { }
+    private record BakedPose(byte[] flags, float[] quadData, int quadCount, AABB bounds) { }
 
-    private static volatile Map<ImportedPistol, UspRig> loadedRigs = Map.of();
+    static final class UspAsset implements ManagedSkinAsset {
+        final ImportedPistol pistol;
+        final UspRig rig;
+        final BakedPose idlePose;
+        final ResourceLocation bodyGpuId;
+        final @Nullable ResourceLocation attachmentGpuId;
+        final RenderType bodyRenderType;
+        final @Nullable RenderType attachmentRenderType;
+        final long vramBytes;
+        final long heapBytes;
+
+        UspAsset(ImportedPistol pistol, UspRig rig, BakedPose idlePose,
+                 ResourceLocation bodyGpuId, @Nullable ResourceLocation attachmentGpuId,
+                 long vramBytes) {
+            this.pistol = pistol;
+            this.rig = rig;
+            this.idlePose = idlePose;
+            this.bodyGpuId = bodyGpuId;
+            this.attachmentGpuId = attachmentGpuId;
+            this.bodyRenderType = RenderType.entityCutoutNoCull(bodyGpuId);
+            this.attachmentRenderType = attachmentGpuId == null ? null : RenderType.entityCutoutNoCull(attachmentGpuId);
+            this.vramBytes = vramBytes;
+            this.heapBytes = (long) idlePose.quadData.length * 4L + idlePose.flags.length + 256L * 1024L;
+        }
+
+        @Override public long estimatedVramBytes() { return vramBytes; }
+        @Override public long estimatedHeapBytes() { return heapBytes; }
+
+        @Override
+        public void unload(TextureManager textures) {
+            if (textures != null) {
+                try { textures.release(bodyGpuId); } catch (Throwable ignored) { }
+                if (attachmentGpuId != null) {
+                    try { textures.release(attachmentGpuId); } catch (Throwable ignored) { }
+                }
+            }
+            clearActionCachesFor(pistol);
+        }
+    }
+
+    private static final class PreparedUsp implements PreparedAsset<UspAsset> {
+        final ImportedPistol pistol;
+        final UspRig rig;
+        final BakedPose idlePose;
+        NativeImage bodyImage;
+        @Nullable NativeImage attachmentImage;
+        final long uploadBytes;
+
+        PreparedUsp(ImportedPistol pistol, UspRig rig, BakedPose idlePose,
+                    NativeImage bodyImage, @Nullable NativeImage attachmentImage, long uploadBytes) {
+            this.pistol = pistol;
+            this.rig = rig;
+            this.idlePose = idlePose;
+            this.bodyImage = bodyImage;
+            this.attachmentImage = attachmentImage;
+            this.uploadBytes = uploadBytes;
+        }
+
+        @Override public long estimatedUploadBytes() { return uploadBytes; }
+
+        @Override
+        public UspAsset commitOnRenderThread(TextureManager textures) {
+            NativeImage body = bodyImage;
+            NativeImage att = attachmentImage;
+            bodyImage = null;
+            attachmentImage = null;
+            ResourceLocation bodyGpuId = ResourceLocation.fromNamespaceAndPath(
+                    HabitrainSkinsMod.MOD_ID, "ondemand/revolver/" + pistol.id + "/body");
+            DynamicTexture bodyDyn = new DynamicTexture(body);
+            bodyDyn.setFilter(false, false);
+            textures.register(bodyGpuId, bodyDyn);
+
+            ResourceLocation attGpuId = null;
+            if (att != null) {
+                attGpuId = ResourceLocation.fromNamespaceAndPath(
+                        HabitrainSkinsMod.MOD_ID, "ondemand/revolver/" + pistol.id + "/attachment");
+                DynamicTexture attDyn = new DynamicTexture(att);
+                attDyn.setFilter(false, false);
+                textures.register(attGpuId, attDyn);
+            }
+            return new UspAsset(pistol, rig, idlePose, bodyGpuId, attGpuId, uploadBytes);
+        }
+
+        @Override
+        public void close() {
+            if (bodyImage != null) { bodyImage.close(); bodyImage = null; }
+            if (attachmentImage != null) { attachmentImage.close(); attachmentImage = null; }
+        }
+    }
+
+    private static final java.util.Set<UspPistolModels> LIVE_INSTANCES =
+            java.util.Collections.newSetFromMap(new java.util.WeakHashMap<>());
+
     private final ImportedPistol pistol;
-    private final UspRig rig;
+    private final String skinEntry;
+    private final @Nullable UspRig testRigOverride;
     private final BakedModel base;
     private final boolean inHand;
     private final Map<ActionKey, BakedPose> actionCache = new LinkedHashMap<>(16, 0.75f, true) {
@@ -56,47 +165,135 @@ public final class UspPistolModels implements BakedModel {
             return size() > ACTION_CACHE_LIMIT;
         }
     };
-    private volatile BakedPose idlePose;
-    private volatile List<BakedQuad> idleBoundsQuads;
 
-    private UspPistolModels(BakedModel base, UspRig rig, ImportedPistol pistol, boolean inHand) {
-        this.base = base; this.rig = rig; this.pistol = pistol; this.inHand = inHand;
+    private UspPistolModels(BakedModel base, ImportedPistol pistol, boolean inHand) {
+        this(base, null, pistol, inHand);
     }
 
-    public static UspRig rig() { return rig(ImportedPistol.USP_S); }
-    public static UspRig rig(ImportedPistol pistol) { return pistol == null ? null : loadedRigs.get(pistol); }
+    /** Preserved for reflection-based unit tests ({@code StandaloneUnwrapAndSoundRegressionTest}). */
+    private UspPistolModels(BakedModel base, @Nullable UspRig rig, ImportedPistol pistol, boolean inHand) {
+        this.base = base;
+        this.testRigOverride = rig;
+        this.pistol = pistol;
+        this.skinEntry = "revolver/" + pistol.id;
+        this.inHand = inHand;
+        synchronized (LIVE_INSTANCES) {
+            LIVE_INSTANCES.add(this);
+        }
+    }
+
+    public static void clearSessionCaches() {
+        clearActionCachesFor(null);
+    }
+
+    private static void clearActionCachesFor(@Nullable ImportedPistol onlyPistol) {
+        List<UspPistolModels> snapshot;
+        synchronized (LIVE_INSTANCES) {
+            snapshot = new ArrayList<>(LIVE_INSTANCES);
+        }
+        for (UspPistolModels model : snapshot) {
+            if (model == null) continue;
+            if (onlyPistol != null && model.pistol != onlyPistol) continue;
+            synchronized (model.actionCache) {
+                model.actionCache.clear();
+            }
+        }
+    }
+
+    public static @Nullable UspRig rig() { return rig(ImportedPistol.USP_S); }
+
+    public static @Nullable UspRig rig(@Nullable ImportedPistol pistol) {
+        if (pistol == null) return null;
+        String entry = "revolver/" + pistol.id;
+        UspAsset asset = SkinAssetApi.getIfReady(entry, UspAsset.class);
+        if (asset == null) {
+            SkinAssetApi.requestLoad(entry, LoadPriority.DYNAMIC);
+            return null;
+        }
+        return asset.rig;
+    }
+
+    static @Nullable RenderType activeRenderType(@Nullable ImportedPistol pistol, int material) {
+        if (pistol == null) return null;
+        UspAsset asset = SkinAssetApi.getIfReady("revolver/" + pistol.id, UspAsset.class);
+        if (asset == null) return null;
+        if (material == 1 && asset.attachmentRenderType != null) {
+            return asset.attachmentRenderType;
+        }
+        return asset.bodyRenderType;
+    }
 
     public static void register() {
-        PreparableModelLoadingPlugin.register((resources, executor) -> CompletableFuture.supplyAsync(() -> {
-            Map<ImportedPistol, UspRig> rigs = new EnumMap<>(ImportedPistol.class);
+        SkinAssetApi.registerLoader(
+                HabitrainSkinsMod.MOD_ID,
+                def -> "revolver".equals(def.type()) && pistolById(def.id()) != null,
+                UspPistolModels::prepareAsync);
+
+        // Zero startup rig parsing: only wrap the tiny empty display stub models.
+        ModelLoadingPlugin.register(context -> {
             for (ImportedPistol pistol : ImportedPistol.values()) {
-                try (var reader = resources.openAsReader(ResourceLocation.fromNamespaceAndPath(
-                        HabitrainSkinsMod.MOD_ID, "geometry/" + pistol.id + ".json"))) {
-                    rigs.put(pistol, new UspRig(JsonParser.parseReader(reader).getAsJsonObject()));
-                } catch (Exception failure) {
-                    HabitrainSkinsMod.LOGGER.error("Cannot load {} visual rig", pistol.id, failure);
-                }
+                context.addModels(
+                        ResourceLocation.fromNamespaceAndPath(HabitrainSkinsMod.MOD_ID, "item/skins/revolver/" + pistol.id),
+                        ResourceLocation.fromNamespaceAndPath(HabitrainSkinsMod.MOD_ID, "item/skins/revolver/" + pistol.id + "_in_hand"));
             }
-            return Map.copyOf(rigs);
-        }, executor), (rigs, context) -> {
-            loadedRigs = rigs;
             context.modifyModelAfterBake().register(ModelModifier.WRAP_PHASE, (model, bake) -> {
                 var id = bake.resourceId();
                 if (model == null || id == null || !id.getNamespace().equals(HabitrainSkinsMod.MOD_ID))
                     return model;
                 for (var pistol : ImportedPistol.values()) {
                     String path = "item/skins/revolver/" + pistol.id;
-                    UspRig rig = rigs.get(pistol);
-                    if (rig != null && (id.getPath().equals(path) || id.getPath().equals(path + "_in_hand")))
-                        return new UspPistolModels(model, rig, pistol, id.getPath().endsWith("_in_hand"));
+                    if (id.getPath().equals(path) || id.getPath().equals(path + "_in_hand"))
+                        return new UspPistolModels(model, pistol, id.getPath().endsWith("_in_hand"));
                 }
                 return model;
             });
         });
     }
 
+    private static @Nullable ImportedPistol pistolById(String id) {
+        for (ImportedPistol p : ImportedPistol.values()) {
+            if (p.id.equals(id)) return p;
+        }
+        return null;
+    }
+
+    private static PreparedUsp prepareAsync(
+            SkinAssetKey key, ResourceManager resources, AssetBudgetHints hints) throws IOException {
+        ImportedPistol pistol = pistolById(key.definition().id());
+        if (pistol == null) {
+            throw new IOException("Unknown pistol skin: " + key.skinEntry());
+        }
+        UspRig rig;
+        try (Reader reader = resources.openAsReader(ResourceLocation.fromNamespaceAndPath(
+                HabitrainSkinsMod.MOD_ID, "geometry/" + pistol.id + ".json"))) {
+            rig = UspRig.readStreaming(reader);
+        }
+        BakedPose idlePose = bakePose(rig, pistol, "static_idle", 0.0f);
+        NativeImage bodyImg = null;
+        NativeImage attImg = null;
+        try {
+            bodyImg = SkinAssetApi.readAndScaleTexture(resources, pistol.texture, hints);
+            long bytes = (long) bodyImg.getWidth() * bodyImg.getHeight() * 4L;
+            if (pistol.attachment != null) {
+                attImg = SkinAssetApi.readAndScaleTexture(resources, pistol.attachment, hints);
+                bytes += (long) attImg.getWidth() * attImg.getHeight() * 4L;
+            }
+            return new PreparedUsp(pistol, rig, idlePose, bodyImg, attImg, bytes);
+        } catch (Throwable failure) {
+            if (bodyImg != null) bodyImg.close();
+            if (attImg != null) attImg.close();
+            if (failure instanceof IOException io) throw io;
+            throw new IOException("Failed preparing pistol skin " + pistol.id, failure);
+        }
+    }
+
     public void renderStandalone(PoseStack poses, MultiBufferSource buffers, int light, int overlay) {
-        BakedPose baked = resolvePose();
+        UspAsset asset = SkinAssetApi.getIfReady(skinEntry, UspAsset.class);
+        if (asset == null) {
+            SkinAssetApi.requestLoad(skinEntry, LoadPriority.DYNAMIC);
+            return;
+        }
+        BakedPose baked = resolvePose(asset);
         if (baked.quadCount == 0) return;
         PoseStack.Pose pose = poses.last();
         Matrix4f matrix = pose.pose();
@@ -104,12 +301,12 @@ public final class UspPistolModels implements BakedModel {
         float[] data = baked.quadData;
         byte[] flags = baked.flags;
         int quadCount = baked.quadCount;
-        boolean hasAttachment = pistol.attachment != null;
+        boolean hasAttachment = asset.attachmentRenderType != null;
 
-        emitMaterialPass(buffers, bodyType(pistol), false, hasAttachment, pose, matrix, normal,
+        emitMaterialPass(buffers, asset.bodyRenderType, false, hasAttachment, pose, matrix, normal,
                 data, flags, quadCount, light, overlay);
         if (hasAttachment) {
-            emitMaterialPass(buffers, attachmentType(pistol), true, true, pose, matrix, normal,
+            emitMaterialPass(buffers, asset.attachmentRenderType, true, true, pose, matrix, normal,
                     data, flags, quadCount, light, overlay);
         }
     }
@@ -142,27 +339,18 @@ public final class UspPistolModels implements BakedModel {
         }
     }
 
-    private static synchronized RenderType bodyType(ImportedPistol pistol) {
-        return BODY_TYPES.computeIfAbsent(pistol, p -> RenderType.entityCutoutNoCull(p.texture));
-    }
-
-    private static synchronized RenderType attachmentType(ImportedPistol pistol) {
-        return ATTACHMENT_TYPES.computeIfAbsent(pistol, p -> RenderType.entityCutoutNoCull(p.attachment));
-    }
-
-    private BakedPose resolvePose() {
+    private BakedPose resolvePose(UspAsset asset) {
         var owner = UspAnimation.owner();
         var rendered = UspAnimation.renderedStack();
         boolean activeMainHand = inHand && owner != null && (rendered.isEmpty()
                 ? ImportedPistol.of(owner.getMainHandItem()) == pistol
                 : owner.getMainHandItem() == rendered && ImportedPistol.of(rendered) == pistol);
         if (!activeMainHand) {
-            return idlePose();
+            return asset.idlePose;
         }
         var frame = UspAnimation.frame(owner);
-        // Third-person / world item quads ignore locomotion and casing flight; avoid per-frame rebaking on walk/run.
         if ("static_idle".equals(frame.action())) {
-            return idlePose();
+            return asset.idlePose;
         }
         int quantized = Math.max(0, Math.round(frame.seconds() * ACTION_QUANTIZE_HZ));
         ActionKey key = new ActionKey(frame.action(), quantized);
@@ -170,23 +358,14 @@ public final class UspPistolModels implements BakedModel {
             BakedPose cached = actionCache.get(key);
             if (cached != null) return cached;
         }
-        BakedPose baked = bakePose(frame.action(), quantized / ACTION_QUANTIZE_HZ);
+        BakedPose baked = bakePose(asset.rig, pistol, frame.action(), quantized / ACTION_QUANTIZE_HZ);
         synchronized (actionCache) {
             actionCache.put(key, baked);
         }
         return baked;
     }
 
-    private BakedPose idlePose() {
-        BakedPose local = idlePose;
-        if (local != null) return local;
-        synchronized (this) {
-            if (idlePose == null) idlePose = bakePose("static_idle", 0.0f);
-            return idlePose;
-        }
-    }
-
-    private BakedPose bakePose(String action, float seconds) {
+    private static BakedPose bakePose(UspRig rig, ImportedPistol pistol, String action, float seconds) {
         var pose = rig.pose(action, seconds, "", 0);
         Matrix4f displayBasis = rig.displayBasis();
         Matrix4f transform = new Matrix4f();
@@ -196,6 +375,8 @@ public final class UspPistolModels implements BakedModel {
         byte[] flags = new byte[512];
         float[] quadData = new float[512 * FLOATS_PER_QUAD];
         int quadCount = 0;
+        float minX = Float.POSITIVE_INFINITY, minY = Float.POSITIVE_INFINITY, minZ = Float.POSITIVE_INFINITY;
+        float maxX = Float.NEGATIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
 
         for (int i = 0; i < rig.bones().size(); i++) {
             var bone = rig.bones().get(i);
@@ -225,54 +406,32 @@ public final class UspPistolModels implements BakedModel {
                     quadData[vOffset + 2] = point.z;
                     quadData[vOffset + 3] = source[3];
                     quadData[vOffset + 4] = source[4];
+                    if (point.x < minX) minX = point.x; if (point.y < minY) minY = point.y; if (point.z < minZ) minZ = point.z;
+                    if (point.x > maxX) maxX = point.x; if (point.y > maxY) maxY = point.y; if (point.z > maxZ) maxZ = point.z;
                 }
                 flags[quadCount] = boneFlags;
                 quadCount++;
             }
         }
+        AABB bounds = minX == Float.POSITIVE_INFINITY
+                ? new AABB(0, 0, 0, 1, 1, 1)
+                : new AABB(minX, minY, minZ, maxX, maxY, maxZ);
         return new BakedPose(
                 Arrays.copyOf(flags, quadCount),
                 Arrays.copyOf(quadData, quadCount * FLOATS_PER_QUAD),
-                quadCount);
+                quadCount,
+                bounds);
     }
 
     @Override
-    public List<BakedQuad> getQuads(BlockState state, Direction side, RandomSource random) {
-        if (side != null) return List.of();
-        List<BakedQuad> local = idleBoundsQuads;
-        if (local != null) return local;
-        synchronized (this) {
-            if (idleBoundsQuads == null) {
-                BakedPose idle = idlePose();
-                TextureAtlasSprite sprite = base.getParticleIcon();
-                List<BakedQuad> built = new ArrayList<>(idle.quadCount);
-                float[] data = idle.quadData;
-                byte[] flags = idle.flags;
-                for (int q = 0; q < idle.quadCount; q++) {
-                    int offset = q * FLOATS_PER_QUAD;
-                    float nx = data[offset], ny = data[offset + 1], nz = data[offset + 2];
-                    int packed = (Math.round(nx * 127) & 255) | ((Math.round(ny * 127) & 255) << 8)
-                            | ((Math.round(nz * 127) & 255) << 16);
-                    int[] vertices = new int[32];
-                    for (int v = 0; v < 4; v++) {
-                        int vOffset = offset + 3 + v * 5;
-                        vertices[v * 8] = Float.floatToRawIntBits(data[vOffset]);
-                        vertices[v * 8 + 1] = Float.floatToRawIntBits(data[vOffset + 1]);
-                        vertices[v * 8 + 2] = Float.floatToRawIntBits(data[vOffset + 2]);
-                        vertices[v * 8 + 3] = -1;
-                        vertices[v * 8 + 4] = Float.floatToRawIntBits(data[vOffset + 3]);
-                        vertices[v * 8 + 5] = Float.floatToRawIntBits(data[vOffset + 4]);
-                        vertices[v * 8 + 7] = packed;
-                    }
-                    boolean shade = (flags[q] & FLAG_ILLUMINATED) == 0;
-                    built.add(new BakedQuad(vertices, -1, Direction.getNearest(nx, ny, nz), sprite, shade));
-                }
-                idleBoundsQuads = List.copyOf(built);
-            }
-            return idleBoundsQuads;
-        }
+    public @Nullable AABB localBounds() {
+        UspAsset asset = SkinAssetApi.getIfReady(skinEntry, UspAsset.class);
+        if (asset != null) return asset.idlePose.bounds;
+        if (testRigOverride != null) return bakePose(testRigOverride, pistol, "static_idle", 0.0f).bounds;
+        return null;
     }
 
+    @Override public List<BakedQuad> getQuads(BlockState state, Direction side, RandomSource random) { return List.of(); }
     @Override public boolean useAmbientOcclusion() { return false; }
     @Override public boolean isGui3d() { return true; }
     @Override public boolean usesBlockLight() { return base.usesBlockLight(); }

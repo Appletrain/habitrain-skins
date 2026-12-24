@@ -69,6 +69,10 @@ public final class HabitrainSkinsClient implements ClientModInitializer {
 
         // 帽子：注册客户端 tick 与断开连接时的清理
         SkinRenderBindings.register();
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            com.mike.habitrainskins.client.usp.UspPistolModels.clearSessionCaches();
+            SkinRenderBindings.clearSessionCaches();
+        });
         HatClientState.register();
         SpringHatPhysics.register();
         LivingEntityFeatureRendererRegistrationCallback.EVENT.register((entityType, renderer, helper, context) -> {

@@ -4,7 +4,7 @@
   "gui_light": "side",
   "textures": {
     "atlas": "habitrain_skins:item/skins/knife/emerald_claw",
-    "particle": "habitrain_skins:item/skins/knife/emerald_claw"
+    "particle": "habitrain_skins:item/skins/standalone_particle"
   },
   "display": {
     "gui": {

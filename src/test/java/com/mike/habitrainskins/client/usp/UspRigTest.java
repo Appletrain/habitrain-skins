@@ -108,4 +108,30 @@ class UspRigTest {
             }
         }
     }
+
+    @Test void streamingReaderMatchesDomParsing() throws Exception {
+        for (String id : new String[]{"usp_s", "deagle"}) {
+            Path path = ASSETS.resolve("geometry/" + id + ".json");
+            UspRig dom = new UspRig(JsonParser.parseString(Files.readString(path)).getAsJsonObject());
+            UspRig streamed;
+            try (var reader = Files.newBufferedReader(path)) {
+                streamed = UspRig.readStreaming(reader);
+            }
+            assertEquals(dom.bones().size(), streamed.bones().size(), id + " bone count");
+            for (int i = 0; i < dom.bones().size(); i++) {
+                assertEquals(dom.bones().get(i).name(), streamed.bones().get(i).name(), id + " bone " + i);
+                assertEquals(dom.bones().get(i).faces().size(), streamed.bones().get(i).faces().size(), id + " face count " + i);
+            }
+            assertTrue(dom.firstPersonBasis().equals(streamed.firstPersonBasis(), 1e-4f), id + " firstPersonBasis");
+            for (String clip : new String[]{"static_idle", "shoot", "draw", "reload_empty", "inspect"}) {
+                assertEquals(dom.duration(clip), streamed.duration(clip), 1e-5f, id + " duration " + clip);
+                var domPose = dom.pose(clip, dom.duration(clip) * 0.35f, "", 0);
+                var streamedPose = streamed.pose(clip, streamed.duration(clip) * 0.35f, "", 0);
+                assertEquals(domPose.length, streamedPose.length);
+                for (int i = 0; i < domPose.length; i++) {
+                    assertTrue(domPose[i].equals(streamedPose[i], 1e-4f), id + " pose mismatch " + clip + " bone " + i);
+                }
+            }
+        }
+    }
 }

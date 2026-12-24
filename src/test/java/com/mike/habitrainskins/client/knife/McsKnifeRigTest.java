@@ -232,4 +232,26 @@ class McsKnifeRigTest {
                 }
         }
     }
+
+    @Test void streamingReaderMatchesDomParsing() throws Exception {
+        for (String id : new String[]{"ct_knife", "t_knife"}) {
+            Path path = ASSETS.resolve("geometry/" + id + ".json");
+            McsKnifeRig dom = rig(id);
+            McsKnifeRig streamed;
+            try (var reader = Files.newBufferedReader(path)) {
+                streamed = McsKnifeRig.readStreaming(reader);
+            }
+            assertEquals(dom.source().bones().size(), streamed.source().bones().size(), id + " bone count");
+            assertTrue(dom.itemBasis().equals(streamed.itemBasis(), 1e-4f), id + " itemBasis");
+            for (String clip : new String[]{"static_idle", "draw", "melee_push", "inspect"}) {
+                float t = dom.source().duration(clip) * 0.4f;
+                var domPose = dom.pose(new McsKnifeTimeline.Frame(clip, t, null, 1));
+                var streamedPose = streamed.pose(new McsKnifeTimeline.Frame(clip, t, null, 1));
+                assertEquals(domPose.length, streamedPose.length);
+                for (int i = 0; i < domPose.length; i++) {
+                    assertTrue(domPose[i].equals(streamedPose[i], 1e-4f), id + " pose mismatch " + clip + " bone " + i);
+                }
+            }
+        }
+    }
 }

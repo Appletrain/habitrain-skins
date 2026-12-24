@@ -4,7 +4,7 @@
       "type": "filter",
       "pattern": {
         "namespace": "^habitrain_skins$",
-        "path": "^item/skins/(back/(awp|awp_scope|awp_dragon_lore|awp_dragon_lore_scope|awp_fade|awp_fade_scope)|revolver/(usp_s|usp_s_silencer|deagle))$"
+        "path": "^item/skins/(?!standalone_particle$|bat/baguette$|knife/astral_wand$|knife/astral_crystal$|knife/ct_knife_icon$|knife/t_knife_icon$).*$"
       }
     }
   ]

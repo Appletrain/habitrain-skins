@@ -37,6 +37,10 @@ public final class UspRenderer {
     private UspRenderer() { }
 
     private static RenderType renderType(ImportedPistol pistol, int material) {
+        RenderType active = UspPistolModels.activeRenderType(pistol, material);
+        if (active != null) {
+            return active;
+        }
         if (material == 1 && pistol.attachment != null) {
             return ATTACHMENT_TYPES.computeIfAbsent(pistol, p -> RenderType.entityCutoutNoCull(p.attachment));
         }

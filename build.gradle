@@ -284,13 +284,10 @@ tasks.register("verifySkinAssets") {
         // ③ 皮肤资源必须成套存在（任何一个缺失，衣柜都会显示「缺少资源」）
         def requiredSkinAssets = [
                 "assets/habitrain_skins/models/item/skins/back/elytra.json",
-                "assets/habitrain_skins/models/item/skins/back/elytra_in_hand.json",
                 "assets/habitrain_skins/models/item/skins/bat/baguette.json",
-                "assets/habitrain_skins/models/item/skins/bat/baguette_in_hand.json",
                 "assets/habitrain_skins/textures/item/skins/bat/baguette.png",
                 "assets/habitrain_skins/particles/bread_crumb.json",
                 "assets/habitrain_skins/models/item/skins/knife/astral_wand.json",
-                "assets/habitrain_skins/models/item/skins/knife/astral_wand_in_hand.json",
                 "assets/habitrain_skins/models/item/skins/knife/astral_wand_parts/body.json",
                 "assets/habitrain_skins/models/item/skins/knife/astral_wand_parts/core.json",
                 "assets/habitrain_skins/models/item/skins/knife/astral_wand_parts/ring_inner.json",
@@ -299,7 +296,6 @@ tasks.register("verifySkinAssets") {
                 "assets/habitrain_skins/textures/effect/astral_star.png",
                 // 翠影爪刃（knife/emerald_claw）：模型、贴图与命中碎晶粒子
                 "assets/habitrain_skins/models/item/skins/knife/emerald_claw.json",
-                "assets/habitrain_skins/models/item/skins/knife/emerald_claw_in_hand.json",
                 "assets/habitrain_skins/textures/item/skins/knife/emerald_claw.png",
                 "assets/habitrain_skins/particles/emerald_shard.json",
                 "assets/habitrain_skins/textures/particle/emerald_shard.png",
@@ -363,8 +359,7 @@ tasks.register("verifySkinAssets") {
         }
         // Static AWP back meshes retain separate gun/scope atlas materials.
         ["awp", "awp_dragon_lore", "awp_fade"].each { id ->
-            ["geometry/back/${id}.json", "models/item/skins/back/${id}.json",
-             "models/item/skins/back/${id}_in_hand.json"].each { asset ->
+            ["geometry/back/${id}.json", "models/item/skins/back/${id}.json"].each { asset ->
                 if (!new File(resourcesDir, "assets/habitrain_skins/${asset}").isFile()) {
                     problems << "缺少 AWP 背部皮肤资源: ${asset}".toString()
                 }
@@ -394,7 +389,6 @@ tasks.register("verifySkinAssets") {
         }
         importedCatalog.each { skin ->
             ["models/item/skins/${skin.type}/${skin.id}.json",
-             "models/item/skins/${skin.type}/${skin.id}_in_hand.json",
              "textures/item/skins/${skin.type}/${skin.id}.png"].each { asset ->
                 if (!new File(resourcesDir, "assets/habitrain_skins/${asset}").isFile()) {
                     problems << "缺少导入皮肤资源: ${asset}".toString()
@@ -527,11 +521,44 @@ tasks.register("verifySkinAssets") {
             }
         }
 
+        // ⑦ 2D 扁平皮肤图标 100% 覆盖门禁（衣柜/仓库/开箱走 64x64 2D 图标，不触发 3D 模型加载）
+        def expectedSkinIcons = [
+                "back/awp", "back/awp_dragon_lore", "back/awp_fade", "back/elytra",
+                "bat/baguette",
+                "grenade/astro_grenade", "grenade/black_hole", "grenade/tech_core",
+                "hat/spring_hat", "hat/traffic_cone",
+                "knife/astral_wand", "knife/ct_knife", "knife/emerald_claw", "knife/lava_blade", "knife/scimitar", "knife/t_knife",
+                "revolver/dark_spear", "revolver/deagle", "revolver/plasma_lance_gun", "revolver/sci_fi_pistol", "revolver/usp_s",
+        ]
+        expectedSkinIcons.each { entry ->
+            def iconFile = new File(resourcesDir, "assets/habitrain_skins/textures/gui/skin_icons/${entry}.png")
+            if (!iconFile.isFile()) {
+                problems << "缺少 64x64 皮肤 2D 图标: assets/habitrain_skins/textures/gui/skin_icons/${entry}.png".toString()
+                return
+            }
+            byte[] header = new byte[24]
+            int read = iconFile.withInputStream { stream -> stream.read(header) }
+            if (read < 24
+                    || header[0] != (byte) 0x89 || header[1] != (byte) 0x50
+                    || header[2] != (byte) 0x4E || header[3] != (byte) 0x47
+                    || header[12] != (byte) 'I' || header[13] != (byte) 'H'
+                    || header[14] != (byte) 'D' || header[15] != (byte) 'R') {
+                problems << "皮肤 2D 图标不是合法 PNG: ${entry}".toString()
+                return
+            }
+            def bb = java.nio.ByteBuffer.wrap(header, 16, 8)
+            int w = bb.getInt()
+            int h = bb.getInt()
+            if (w != 64 || h != 64) {
+                problems << "皮肤 2D 图标尺寸必须为 64x64（实际 ${w}x${h}）: ${entry}".toString()
+            }
+        }
+
         if (!problems.isEmpty()) {
             throw new GradleException("皮肤资源自检失败：\n  - " + problems.join("\n  - "))
         }
         logger.lifecycle("皮肤资源自检通过：模型 JSON、rotation 离散合法值、贴图引用、皮肤资源成套性、帽子底物标签、"
-                + "客户端镜头入口与帽子头顶落点均正常")
+                + "客户端镜头入口、帽子头顶落点与 ${expectedSkinIcons.size()} 张 64x64 2D 图标覆盖均正常")
     }
 }
 

@@ -51,8 +51,6 @@ class ClawModelContractTest {
         }
         assertTrue(fistInsideGrip, "animation pivot must stay in the handle");
         assertTrue(ringPieces >= 15, "the tail ring needs a stepped silhouette");
-        assertTrue(Files.exists(ROOT.resolve(
-                "models/item/skins/knife/emerald_claw_in_hand.json")));
     }
 
     @Test void atlasUsesHardEdgedPixelArtAndPreservesEmeraldColours() throws Exception {
