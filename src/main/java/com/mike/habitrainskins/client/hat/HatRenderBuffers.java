@@ -21,15 +21,23 @@ public final class HatRenderBuffers {
         return new AlphaVertexConsumer(delegate, opacity);
     }
 
-    private record TranslucentItemBuffers(MultiBufferSource source, float opacity) implements MultiBufferSource {
+    private record TranslucentItemBuffers(MultiBufferSource source, float opacity)
+            implements com.habitrain.lottery.api.skin.client.asset.SkinRenderTypes.OpacityAwareBufferSource {
+        @Override
+        public float skinOpacity() {
+            return opacity;
+        }
+
         @Override
         public VertexConsumer getBuffer(RenderType requested) {
-            // Foil uses its own UVs/texture; keep a separate consumer so vanilla's
-            // VertexMultiConsumer never receives the same atlas buffer twice.
-            boolean foil = requested == RenderType.glint() || requested == RenderType.glintTranslucent()
+            // Foil and standalone on-demand translucent skin batches use their own UVs/textures;
+            // keep their RenderType intact instead of redirecting them onto BLOCK_ATLAS.
+            boolean preserve = requested == RenderType.glint() || requested == RenderType.glintTranslucent()
                     || requested == RenderType.entityGlint() || requested == RenderType.entityGlintDirect()
-                    || requested == RenderType.armorEntityGlint();
-            return alpha(source.getBuffer(foil ? requested : BLOCK_ATLAS_TRANSLUCENT), opacity);
+                    || requested == RenderType.armorEntityGlint()
+                    || com.habitrain.lottery.api.skin.client.asset.SkinRenderTypes
+                            .isStandaloneTranslucentRenderType(requested);
+            return alpha(source.getBuffer(preserve ? requested : BLOCK_ATLAS_TRANSLUCENT), opacity);
         }
     }
 
