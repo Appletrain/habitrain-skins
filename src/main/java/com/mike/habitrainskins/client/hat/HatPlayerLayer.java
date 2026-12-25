@@ -71,7 +71,12 @@ public final class HatPlayerLayer extends RenderLayer<AbstractClientPlayer, Play
             if (SpringHatSkin.ENTRY.equals(entry)) {
                 SpringHatRenderer.tryRender(player, virtualHat, pose, buffers, light, view);
             } else {
-                renderItemModel(player, virtualHat, pose, buffers, light, view.opacity());
+                var previousOwner = ChickGrowthModels.pushDisplayedOwner(view.owner());
+                try {
+                    renderItemModel(player, virtualHat, pose, buffers, light, view.opacity());
+                } finally {
+                    ChickGrowthModels.popDisplayedOwner(previousOwner);
+                }
             }
         } finally {
             pose.popPose();

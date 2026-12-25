@@ -1,0 +1,16 @@
+{
+  "credit": "底物物品的 GUI 外观使用原版屏障图标，head 变换缩放为 0，避免默认无皮肤状态穿戴占位物；带 hat/chick_growth 组件时由四阶段皮肤模型接管。",
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "minecraft:item/barrier"
+  },
+  "display": {
+    "head": {
+      "scale": [
+        0,
+        0,
+        0
+      ]
+    }
+  }
+}

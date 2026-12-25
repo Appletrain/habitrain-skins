@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "habitrain_skins_smoke",
+  "version": "1.0.0",
+  "name": "Chick Growth Hat Real Client Capture",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["com.mike.habitrainskins.test.ChickGrowthSmoke"]
+  }
+}

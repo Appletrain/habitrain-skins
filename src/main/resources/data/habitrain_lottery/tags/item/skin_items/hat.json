@@ -8,6 +8,14 @@
     {
       "id": "habitrain_skins:traffic_cone",
       "required": false
+    },
+    {
+      "id": "habitrain_skins:newbie_sign",
+      "required": false
+    },
+    {
+      "id": "habitrain_skins:chick_growth",
+      "required": false
     }
   ]
 }

@@ -21,6 +21,8 @@ public final class HabitrainSkinsRegistrar implements SkinRegistrar {
         BlackHoleGrenadeSkin.register();
         SpringHatSkin.register();
         TrafficConeSkin.register();
+        NewbieSignSkin.register();
+        ChickGrowthSkin.register();
         DeaglePistolSkin.register();
         UspPistolSkin.register();
         McsKnifeSkins.register();

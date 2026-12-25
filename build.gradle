@@ -312,9 +312,21 @@ tasks.register("verifySkinAssets") {
                 // 路障（hat/traffic_cone）
                 "assets/habitrain_skins/models/item/skins/hat/traffic_cone.json",
                 "assets/habitrain_skins/textures/item/skins/hat/traffic_cone.png",
-                // 两件帽子底物的默认外观（GUI 屏障图标）
+                // 新人牌（hat/newbie_sign）
+                "assets/habitrain_skins/models/item/skins/hat/newbie_sign.json",
+                "assets/habitrain_skins/textures/item/skins/hat/newbie_sign.png",
+                // 成长小鸡（hat/chick_growth）：主入口 + 四阶段模型 + 共享图集
+                "assets/habitrain_skins/models/item/skins/hat/chick_growth.json",
+                "assets/habitrain_skins/models/item/skins/hat/chick_growth_stage_0.json",
+                "assets/habitrain_skins/models/item/skins/hat/chick_growth_stage_1.json",
+                "assets/habitrain_skins/models/item/skins/hat/chick_growth_stage_2.json",
+                "assets/habitrain_skins/models/item/skins/hat/chick_growth_stage_3.json",
+                "assets/habitrain_skins/textures/item/skins/hat/chick_growth.png",
+                // 四件帽子底物的默认外观（GUI 屏障图标）
                 "assets/habitrain_skins/models/item/spring_hat.json",
                 "assets/habitrain_skins/models/item/traffic_cone.json",
+                "assets/habitrain_skins/models/item/newbie_sign.json",
+                "assets/habitrain_skins/models/item/chick_growth.json",
                 // Desert Eagle: original visual rig, texture and near/distant gunshots.
                 "assets/habitrain_skins/geometry/deagle.json",
                 "assets/habitrain_skins/models/item/skins/revolver/deagle.json",
@@ -441,7 +453,8 @@ tasks.register("verifySkinAssets") {
             def tag = slurper.parse(hatTag)
             def values = (tag.values ?: []) as List
             def ids = values.collect { it instanceof Map ? it.id : it.toString() }
-            ["habitrain_skins:spring_hat", "habitrain_skins:traffic_cone"].each { required ->
+            ["habitrain_skins:spring_hat", "habitrain_skins:traffic_cone", "habitrain_skins:newbie_sign",
+             "habitrain_skins:chick_growth"].each { required ->
                 if (!ids.contains(required)) {
                     problems << "skin_items/hat.json 没有登记 ${required}（当前：${ids}）".toString()
                 }
@@ -470,11 +483,24 @@ tasks.register("verifySkinAssets") {
         //    锚点（单位 = 1/16 格，Y 轴朝上，原点在脖子）与各自的生成脚本同源：
         //      spring_hat ：底座底面 8.0 / 苹果梗顶面 23.2
         //      traffic_cone：底座底面 8.0 / 锥尖顶面 21.0
+        //      newbie_sign ：底座底面 8.0 / 顶管封头 19.2（佩戴 80% 缩放）
         def hatAnchorChecks = [
                 ["hat/spring_hat", "assets/habitrain_skins/models/item/skins/hat/spring_hat.json",
                  "弹簧帽", 8.0f, 23.2f],
                 ["hat/traffic_cone", "assets/habitrain_skins/models/item/skins/hat/traffic_cone.json",
                  "路障", 8.0f, 21.0f],
+                ["hat/newbie_sign", "assets/habitrain_skins/models/item/skins/hat/newbie_sign.json",
+                 "新人牌", 8.0f, 19.2f],
+                ["hat/chick_growth", "assets/habitrain_skins/models/item/skins/hat/chick_growth.json",
+                 "成长小鸡主模型", 8.0f, 14.24f],
+                ["hat/chick_growth#0", "assets/habitrain_skins/models/item/skins/hat/chick_growth_stage_0.json",
+                 "成长小鸡阶段1", 8.0f, 14.24f],
+                ["hat/chick_growth#1", "assets/habitrain_skins/models/item/skins/hat/chick_growth_stage_1.json",
+                 "成长小鸡阶段2", 8.0f, 16.64f],
+                ["hat/chick_growth#2", "assets/habitrain_skins/models/item/skins/hat/chick_growth_stage_2.json",
+                 "成长小鸡阶段3", 8.0f, 17.36f],
+                ["hat/chick_growth#3", "assets/habitrain_skins/models/item/skins/hat/chick_growth_stage_3.json",
+                 "成长小鸡阶段4", 8.0f, 18.53f],
         ]
         hatAnchorChecks.each { check ->
             def (hatKey, relative, label, bottomAnchor, topAnchor) = check

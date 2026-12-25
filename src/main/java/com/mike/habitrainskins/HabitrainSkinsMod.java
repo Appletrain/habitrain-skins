@@ -67,8 +67,9 @@ public final class HabitrainSkinsMod implements ModInitializer {
             }
         });
 
-        LOGGER.info("[{}] 初始化完成：帽子底物 {} / {} 已注册，黑洞粒子类型已注册，皮肤注册由 "
+        LOGGER.info("[{}] 初始化完成：帽子底物 {} / {} / {} / {} 已注册，黑洞粒子类型已注册，皮肤注册由 "
                 + "habitrain_lottery_skins 入口点负责", MOD_ID,
-                HabitrainSkinsItems.SPRING_HAT_ID, HabitrainSkinsItems.TRAFFIC_CONE_ID);
+                HabitrainSkinsItems.SPRING_HAT_ID, HabitrainSkinsItems.TRAFFIC_CONE_ID,
+                HabitrainSkinsItems.NEWBIE_SIGN_ID, HabitrainSkinsItems.CHICK_GROWTH_ID);
     }
 }

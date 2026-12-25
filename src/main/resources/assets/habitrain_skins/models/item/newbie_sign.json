@@ -1,0 +1,12 @@
+{
+  "credit": "底物物品的 GUI 外观使用原版屏障图标，表示帽子类型的默认外观不会穿戴任何装饰物；head 变换缩放为 0，确保衣柜 3D 预览与真实头部都保持空白。带 hat/newbie_sign 组件时仍由皮肤模型接管。",
+  "parent": "minecraft:item/generated",
+  "textures": {
+    "layer0": "minecraft:item/barrier"
+  },
+  "display": {
+    "head": {
+      "scale": [0, 0, 0]
+    }
+  }
+}

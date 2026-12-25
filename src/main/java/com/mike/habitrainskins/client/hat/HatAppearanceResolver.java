@@ -62,6 +62,8 @@ public final class HatAppearanceResolver {
         if (stack == null || stack.isEmpty()) return false;
         String entry = SkinItems.entryOf(stack);
         return stack.is(HabitrainSkinsItems.SPRING_HAT) || stack.is(HabitrainSkinsItems.TRAFFIC_CONE)
+                || stack.is(HabitrainSkinsItems.NEWBIE_SIGN)
+                || stack.is(HabitrainSkinsItems.CHICK_GROWTH)
                 || entry != null && entry.startsWith("hat/");
     }
 

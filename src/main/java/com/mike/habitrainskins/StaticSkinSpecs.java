@@ -29,6 +29,8 @@ public final class StaticSkinSpecs {
         addOwn(BlackHoleGrenadeSkin.TYPE + "/" + BlackHoleGrenadeSkin.SKIN_ID);
         addOwn(SpringHatSkin.ENTRY);
         addOwn(TrafficConeSkin.ENTRY);
+        addOwn(NewbieSignSkin.ENTRY);
+        addOwn(ChickGrowthSkin.ENTRY);
         addOwn(AstralWandSkin.ENTRY);
         addOwn(EmeraldClawSkin.ENTRY);
         for (String id : McsKnifeSkins.IDS) addOwn("knife/" + id);

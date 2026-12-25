@@ -1,0 +1,19 @@
+// Disposable world and actual wardrobe/hat rendering for hat/chick_growth; test code stays out of the release jar.
+apply from: new File(gradle.startParameter.currentDir, 'tools/client-smoke.gradle')
+allprojects {
+    afterEvaluate {
+        sourceSets.smoke.java.setSrcDirs(['tools/chick-growth-smoke/java'])
+        sourceSets.smoke.resources.setSrcDirs(['tools/chick-growth-smoke/resources'])
+        loom.runs.client.runDir 'build/chick-growth-client-run'
+        loom.runs.client.vmArg '-Xmx3G'
+        loom.runs.client.vmArg '-Dmax.bg.threads=1'
+        loom.runs.client.vmArg '-XX:ErrorFile=hs_err_client.log'
+        if (project.hasProperty('freetypeLib')) {
+            loom.runs.client.vmArg "-Dorg.lwjgl.freetype.libname=${project.property('freetypeLib')}"
+        }
+        loom.runs.client.programArg '--width'
+        loom.runs.client.programArg '1280'
+        loom.runs.client.programArg '--height'
+        loom.runs.client.programArg '800'
+    }
+}

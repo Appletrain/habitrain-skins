@@ -164,7 +164,7 @@ class SkinAuditRegressionTest {
 
     @Test
     void staticSkinSpecsZeroConcatMembershipAndRigBasisImmutability() throws Exception {
-        assertEquals(21, StaticSkinSpecs.ownKeys().size());
+        assertEquals(23, StaticSkinSpecs.ownKeys().size());
         for (String entry : StaticSkinSpecs.ownKeys()) {
             int slash = entry.indexOf('/');
             String type = entry.substring(0, slash);

@@ -66,6 +66,7 @@ public final class HabitrainSkinsClient implements ClientModInitializer {
         com.mike.habitrainskins.client.claw.ClawAnimation.register();
         com.mike.habitrainskins.client.baguette.BaguetteModels.register();
         com.mike.habitrainskins.client.baguette.BaguetteClient.register();
+        com.mike.habitrainskins.client.hat.ChickGrowthModels.register();
 
         // 帽子：注册客户端 tick 与断开连接时的清理
         SkinRenderBindings.register();

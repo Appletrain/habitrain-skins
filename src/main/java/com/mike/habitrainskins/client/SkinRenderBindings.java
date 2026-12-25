@@ -4,6 +4,7 @@ import com.habitrain.lottery.api.skin.client.CustomSkinRenderPipeline;
 import com.habitrain.lottery.api.skin.client.SkinVisualAttributes;
 import com.mike.habitrainskins.AstralWandSkin;
 import com.mike.habitrainskins.BaguetteSkin;
+import com.mike.habitrainskins.ChickGrowthSkin;
 import com.mike.habitrainskins.ElytraBackSkin;
 import com.mike.habitrainskins.EmeraldClawSkin;
 import com.mike.habitrainskins.McsKnifeSkins;
@@ -13,6 +14,7 @@ import com.mike.habitrainskins.client.baguette.BaguetteModels;
 import com.mike.habitrainskins.client.claw.ClawAnimation;
 import com.mike.habitrainskins.client.claw.ClawPlayerAnimation;
 import com.mike.habitrainskins.client.claw.ClawRenderer;
+import com.mike.habitrainskins.client.hat.ChickGrowthModels;
 import com.mike.habitrainskins.client.hat.HatAppearanceResolver;
 import com.mike.habitrainskins.client.hat.HatRenderBuffers;
 import com.mike.habitrainskins.client.knife.McsKnifeModels;
@@ -58,14 +60,17 @@ final class SkinRenderBindings {
         CustomSkinRenderPipeline.registerWeaponRenderer(BaguetteSkin.ENTRY,
                 (renderer, stack, context, left, poses, buffers, light, overlay, model) ->
                         BaguetteModels.render(renderer, stack, context, left, poses, buffers, light, overlay));
+        CustomSkinRenderPipeline.registerWeaponRenderer(ChickGrowthSkin.ENTRY, ChickGrowthModels::render);
         CustomSkinRenderPipeline.MESH.register(StandaloneMeshRenderDispatcher::tryRender);
         CustomSkinRenderPipeline.HOLDER.register((entity, stack, draw) -> {
             var wand = AstralWandAnimation.push(entity);
             var claw = ClawAnimation.push(entity);
             var pistol = UspAnimation.push(entity, stack);
             var bread = BaguetteClient.owner(entity);
+            var chick = ChickGrowthModels.pushHolder(entity);
             try { draw.run(); }
             finally {
+                ChickGrowthModels.popHolder(chick);
                 BaguetteClient.owner(bread);
                 UspAnimation.pop(pistol);
                 ClawAnimation.pop(claw);
@@ -128,7 +133,12 @@ final class SkinRenderBindings {
             var displayed = HatAppearanceResolver.physicalStack(entity, stack, view);
             if (!displayed.isEmpty() && !SpringHatRenderer.tryRender(entity, displayed, pose, buffers, light, view)) {
                 var target = HatAppearanceResolver.managedHat(displayed) ? HatRenderBuffers.item(buffers, view.opacity()) : buffers;
-                renderer.renderItem(entity, displayed, display, left, pose, target, light);
+                var previousOwner = ChickGrowthModels.pushDisplayedOwner(view.owner());
+                try {
+                    renderer.renderItem(entity, displayed, display, left, pose, target, light);
+                } finally {
+                    ChickGrowthModels.popDisplayedOwner(previousOwner);
+                }
             }
             return true;
         });
