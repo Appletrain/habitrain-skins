@@ -8,10 +8,12 @@ import com.mike.habitrainskins.StaticSkinSpecs;
 import net.minecraft.client.renderer.block.model.BlockModel;
 import org.junit.jupiter.api.Test;
 
+import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import javax.imageio.ImageIO;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -23,6 +25,8 @@ class ChickGrowthModelTest {
             Path.of("src/main/resources/assets/habitrain_skins/models/item/chick_growth.json");
     private static final Path BLOCKS_ATLAS =
             Path.of("src/main/resources/assets/minecraft/atlases/blocks.json");
+    private static final Path ATLAS_TEXTURE =
+            Path.of("src/main/resources/assets/habitrain_skins/textures/item/skins/hat/chick_growth.png");
     private static final float[] EXPECTED_STAGE_TOPS = {14.24f, 16.64f, 17.36f, 18.53f};
 
     @Test
@@ -117,6 +121,63 @@ class ChickGrowthModelTest {
                 }
             }
         }
+    }
+
+    @Test
+    void sideFaceRegionsContainNoExtraEyesAndSideUvsNeverSampleFrontFace() throws Exception {
+        BufferedImage atlas = ImageIO.read(ATLAS_TEXTURE.toFile());
+        assertNotNull(atlas, "Missing chick_growth atlas texture");
+        assertEquals(128, atlas.getWidth());
+        assertEquals(128, atlas.getHeight());
+
+        // Front faces (chick y=32..56, adult hen y=64..88) must keep clear dark eyes on both left and right halves.
+        assertTrue(countDarkEyePixels(atlas, 0, 32, 16, 56) >= 16, "Chick front left eye missing");
+        assertTrue(countDarkEyePixels(atlas, 16, 32, 32, 56) >= 16, "Chick front right eye missing");
+        assertTrue(countDarkEyePixels(atlas, 0, 64, 16, 88) >= 16, "Adult hen front left eye missing");
+        assertTrue(countDarkEyePixels(atlas, 16, 64, 32, 88) >= 16, "Adult hen front right eye missing");
+
+        // Side faces (x=32..60) must be clean feather shading with zero dark eye pixels.
+        assertEquals(0, countDarkEyePixels(atlas, 32, 32, 60, 56), "Chick side face must not contain eye pixels");
+        assertEquals(0, countDarkEyePixels(atlas, 32, 64, 60, 88), "Adult hen side face must not contain eye pixels");
+
+        // None of the east/west side faces in chick/adult models may map into the front-face UV rects (u in [0,4], v in [4,11]).
+        for (int stage = 1; stage < ChickGrowthSkin.STAGE_COUNT; stage++) {
+            Path stagePath = MODELS_DIR.resolve("chick_growth_stage_" + stage + ".json");
+            JsonObject root = JsonParser.parseString(Files.readString(stagePath)).getAsJsonObject();
+            for (JsonElement elem : root.getAsJsonArray("elements")) {
+                JsonObject faces = elem.getAsJsonObject().getAsJsonObject("faces");
+                for (String side : new String[]{"west", "east"}) {
+                    if (!faces.has(side)) {
+                        continue;
+                    }
+                    var uv = faces.getAsJsonObject(side).getAsJsonArray("uv");
+                    float uMin = Math.min(uv.get(0).getAsFloat(), uv.get(2).getAsFloat());
+                    float uMax = Math.max(uv.get(0).getAsFloat(), uv.get(2).getAsFloat());
+                    float vMin = Math.min(uv.get(1).getAsFloat(), uv.get(3).getAsFloat());
+                    float vMax = Math.max(uv.get(1).getAsFloat(), uv.get(3).getAsFloat());
+                    boolean overlapsChickFront = uMin < 4.0f && uMax > 0.0f && vMin < 7.0f && vMax > 4.0f;
+                    boolean overlapsHenFront = uMin < 4.0f && uMax > 0.0f && vMin < 11.0f && vMax > 8.0f;
+                    assertFalse(overlapsChickFront || overlapsHenFront,
+                            "Stage " + stage + " " + side + " face must not reference front-face eye UV");
+                }
+            }
+        }
+    }
+
+    private static int countDarkEyePixels(BufferedImage img, int x0, int y0, int x1, int y1) {
+        int count = 0;
+        for (int y = y0; y < y1; y++) {
+            for (int x = x0; x < x1; x++) {
+                int rgb = img.getRGB(x, y);
+                int r = (rgb >> 16) & 0xFF;
+                int g = (rgb >> 8) & 0xFF;
+                int b = rgb & 0xFF;
+                if (r < 95 && g < 60 && b < 40) {
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
     @Test
