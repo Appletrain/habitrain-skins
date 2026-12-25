@@ -580,11 +580,69 @@ tasks.register("verifySkinAssets") {
             }
         }
 
+        // ⑧ 原版 ModelLoadingPlugin 烘焙的多阶段/部件模型依赖原版 blocks 图集，
+        //    不得被 assets/minecraft/atlases/blocks.json 的 filter 排除（否则 particle 落成 missingno，
+        //    导致 SkinClient.isMissing 恒为 true、自定义阶段渲染静默回退到固定主模型）。
+        def atlasFile = new File(resourcesDir, "assets/minecraft/atlases/blocks.json")
+        if (atlasFile.isFile()) {
+            def atlasJson = slurper.parse(atlasFile)
+            def filterPatterns = ((atlasJson.sources ?: []) as List)
+                    .findAll { it instanceof Map && it.type == "filter" && it.pattern instanceof Map }
+                    .collect { src ->
+                        def nsRegex = src.pattern.namespace ? java.util.regex.Pattern.compile(src.pattern.namespace.toString()) : null
+                        def pathRegex = src.pattern.path ? java.util.regex.Pattern.compile(src.pattern.path.toString()) : null
+                        [ns: nsRegex, path: pathRegex]
+                    }
+            def isFilteredOut = { String texId ->
+                def colon = texId.indexOf(':')
+                def ns = colon >= 0 ? texId.substring(0, colon) : "minecraft"
+                def path = colon >= 0 ? texId.substring(colon + 1) : texId
+                return filterPatterns.any { rule ->
+                    (rule.ns == null || rule.ns.matcher(ns).matches()) &&
+                            (rule.path == null || rule.path.matcher(path).matches())
+                }
+            }
+            def bakedModelFiles = [
+                    "assets/habitrain_skins/models/item/skins/hat/chick_growth_stage_0.json",
+                    "assets/habitrain_skins/models/item/skins/hat/chick_growth_stage_1.json",
+                    "assets/habitrain_skins/models/item/skins/hat/chick_growth_stage_2.json",
+                    "assets/habitrain_skins/models/item/skins/hat/chick_growth_stage_3.json",
+                    "assets/habitrain_skins/models/item/skins/bat/baguette_stage_0.json",
+                    "assets/habitrain_skins/models/item/skins/bat/baguette_stage_1.json",
+                    "assets/habitrain_skins/models/item/skins/bat/baguette_stage_2.json",
+                    "assets/habitrain_skins/models/item/skins/bat/baguette_stage_3.json",
+                    "assets/habitrain_skins/models/item/skins/bat/baguette_stage_4.json",
+                    "assets/habitrain_skins/models/item/skins/bat/baguette_stage_5.json",
+                    "assets/habitrain_skins/models/item/skins/knife/astral_wand_parts/body.json",
+                    "assets/habitrain_skins/models/item/skins/knife/astral_wand_parts/core.json",
+                    "assets/habitrain_skins/models/item/skins/knife/astral_wand_parts/ring_inner.json",
+                    "assets/habitrain_skins/models/item/skins/knife/astral_wand_parts/ring_outer.json",
+            ]
+            def requiredAtlasTextures = new LinkedHashSet<String>(["habitrain_skins:item/skins/standalone_particle"])
+            bakedModelFiles.each { rel ->
+                def modelFile = new File(resourcesDir, rel)
+                if (!modelFile.isFile()) {
+                    return
+                }
+                def parsed = slurper.parse(modelFile)
+                (parsed.textures ?: [:]).values().each { ref ->
+                    if (ref instanceof String && !ref.startsWith("#")) {
+                        requiredAtlasTextures << ref
+                    }
+                }
+            }
+            requiredAtlasTextures.each { tex ->
+                if (isFilteredOut(tex)) {
+                    problems << "原版烘焙模型所需贴图被 blocks.json 过滤，运行时会变成 missingno: ${tex}".toString()
+                }
+            }
+        }
+
         if (!problems.isEmpty()) {
             throw new GradleException("皮肤资源自检失败：\n  - " + problems.join("\n  - "))
         }
         logger.lifecycle("皮肤资源自检通过：模型 JSON、rotation 离散合法值、贴图引用、皮肤资源成套性、帽子底物标签、"
-                + "客户端镜头入口、帽子头顶落点与 ${expectedSkinIcons.size()} 张 64x64 2D 图标覆盖均正常")
+                + "客户端镜头入口、帽子头顶落点、blocks 图集放行与 ${expectedSkinIcons.size()} 张 64x64 2D 图标覆盖均正常")
     }
 }
 

@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.IntSupplier;
 
 /**
  * Synchronizes server-authoritative equipped hat cosmetics across online clients
@@ -31,11 +32,12 @@ public final class HatVisibility {
 
     private static final String HAT_TYPE = "hat";
     private static final int POLL_INTERVAL_TICKS = 5;
-    private static final boolean SRE_LOADED = FabricLoader.getInstance().isModLoaded("starrailexpress");
+    static final int STAGE_UNAVAILABLE = -1;
 
     private static final Map<UUID, String> LAST_ENTRY = new HashMap<>();
     private static final Map<UUID, Integer> LAST_STAGE = new HashMap<>();
     private static final Map<String, String> ENTRY_STRINGS = new ConcurrentHashMap<>();
+    private static volatile boolean statsBridgeWarned;
     private static boolean registered;
 
     private HatVisibility() {
@@ -59,15 +61,22 @@ public final class HatVisibility {
             for (ServerPlayer subject : server.getPlayerList().getPlayers()) {
                 if (!(subject instanceof FakePlayer)) {
                     send(receiver, subject.getUUID(), entryOf(subject));
-                    sendStage(receiver, subject.getUUID(), stageOf(subject));
+                    int subjectStage = stageOf(subject);
+                    if (subjectStage >= 0) {
+                        sendStage(receiver, subject.getUUID(), subjectStage);
+                    }
                 }
             }
             String joinedEntry = entryOf(receiver);
             int joinedStage = stageOf(receiver);
             LAST_ENTRY.put(receiver.getUUID(), joinedEntry);
-            LAST_STAGE.put(receiver.getUUID(), joinedStage);
             broadcast(server, receiver.getUUID(), joinedEntry);
-            broadcastStage(server, receiver.getUUID(), joinedStage);
+            if (joinedStage >= 0) {
+                LAST_STAGE.put(receiver.getUUID(), joinedStage);
+                broadcastStage(server, receiver.getUUID(), joinedStage);
+            } else {
+                LAST_STAGE.remove(receiver.getUUID());
+            }
         }));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> {
             ServerPlayer left = handler.player;
@@ -78,11 +87,12 @@ public final class HatVisibility {
             LAST_ENTRY.remove(playerId);
             LAST_STAGE.remove(playerId);
             broadcast(server, playerId, "");
-            broadcastStage(server, playerId, -1);
+            broadcastStage(server, playerId, STAGE_UNAVAILABLE);
         });
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             LAST_ENTRY.clear();
             LAST_STAGE.clear();
+            statsBridgeWarned = false;
         });
     }
 
@@ -104,10 +114,9 @@ public final class HatVisibility {
             if (!entry.equals(previous)) {
                 broadcast(server, playerId, entry);
             }
-            int stage = stageOf(player);
-            Integer previousStage = LAST_STAGE.put(playerId, stage);
-            if (previousStage == null || previousStage.intValue() != stage) {
-                broadcastStage(server, playerId, stage);
+            Integer stageToBroadcast = updateStageCache(LAST_STAGE, playerId, stageOf(player));
+            if (stageToBroadcast != null) {
+                broadcastStage(server, playerId, stageToBroadcast);
             }
         }
         if (LAST_ENTRY.size() > activeRealPlayers) {
@@ -116,6 +125,21 @@ public final class HatVisibility {
         if (LAST_STAGE.size() > activeRealPlayers) {
             LAST_STAGE.keySet().removeIf(id -> server.getPlayerList().getPlayer(id) == null);
         }
+    }
+
+    /**
+     * Updates the per-player synced stage cache and returns the stage value to broadcast,
+     * or {@code null} when no packet should be sent. Returning {@code null} on persistent
+     * {@link #STAGE_UNAVAILABLE} prevents broadcasting a bogus {@code 0} that would shadow
+     * the client's own match-stats fallback.
+     */
+    static Integer updateStageCache(Map<UUID, Integer> cache, UUID playerId, int stage) {
+        if (stage >= 0) {
+            int clamped = ChickGrowthSkin.clampStage(stage);
+            Integer previousStage = cache.put(playerId, clamped);
+            return (previousStage == null || previousStage.intValue() != clamped) ? clamped : null;
+        }
+        return cache.remove(playerId) != null ? STAGE_UNAVAILABLE : null;
     }
 
     private static String entryOf(ServerPlayer player) {
@@ -127,14 +151,41 @@ public final class HatVisibility {
     }
 
     private static int stageOf(ServerPlayer player) {
-        if (!SRE_LOADED) {
-            return 0;
+        if (!SrePresence.LOADED || player == null) {
+            return STAGE_UNAVAILABLE;
+        }
+        UUID playerId = player.getUUID();
+        return resolveStageOrUnavailable(() -> UpstreamStatsBridge.totalGamesPlayed(playerId));
+    }
+
+    private static final class SrePresence {
+        private static final boolean LOADED = FabricLoader.getInstance().isModLoaded("starrailexpress");
+    }
+
+    static int resolveStageOrUnavailable(IntSupplier gamesSupplier) {
+        if (gamesSupplier == null) {
+            return STAGE_UNAVAILABLE;
         }
         try {
-            return ChickGrowthSkin.stageForGames(UpstreamStatsBridge.totalGamesPlayed(player.getUUID()));
-        } catch (RuntimeException | LinkageError ignored) {
-            return 0;
+            return ChickGrowthSkin.stageForGames(gamesSupplier.getAsInt());
+        } catch (RuntimeException | LinkageError error) {
+            if (!statsBridgeWarned) {
+                statsBridgeWarned = true;
+                HabitrainSkinsMod.LOGGER.warn(
+                        "Failed to query starrailexpress match stats for hat/chick_growth; "
+                                + "skipping server stage broadcast until available: {}",
+                        error.toString());
+            }
+            return STAGE_UNAVAILABLE;
         }
+    }
+
+    static void resetStatsBridgeWarningForTest() {
+        statsBridgeWarned = false;
+    }
+
+    static boolean hasWarnedStatsBridgeForTest() {
+        return statsBridgeWarned;
     }
 
     private static void broadcast(MinecraftServer server, UUID playerId, String entry) {

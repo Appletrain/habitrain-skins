@@ -4,7 +4,7 @@
       "type": "filter",
       "pattern": {
         "namespace": "^habitrain_skins$",
-        "path": "^item/skins/(?!standalone_particle$|bat/baguette$|knife/astral_wand$|knife/astral_crystal$|knife/ct_knife_icon$|knife/t_knife_icon$).*$"
+        "path": "^item/skins/(?!standalone_particle$|bat/baguette$|hat/chick_growth$|knife/astral_wand$|knife/astral_crystal$|knife/ct_knife_icon$|knife/t_knife_icon$).*$"
       }
     }
   ]

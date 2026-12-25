@@ -95,7 +95,8 @@ public final class ChickGrowthSmoke implements ClientModInitializer {
                 check(SkinClient.hasModel("hat", "chick_growth"), "wardrobe-has-chick-growth-model");
                 for (int stage = 0; stage < ChickGrowthSkin.STAGE_COUNT; stage++) {
                     var baked = mc.getModelManager().getModel(ChickGrowthModels.STAGES[stage]);
-                    check(baked != null && !baked.getQuads(null, null, RandomSource.create()).isEmpty(),
+                    check(baked != null && !SkinClient.isMissing(baked)
+                                    && !baked.getQuads(null, null, RandomSource.create()).isEmpty(),
                             "baked-stage-" + stage);
                 }
                 mc.options.languageCode = "zh_cn";

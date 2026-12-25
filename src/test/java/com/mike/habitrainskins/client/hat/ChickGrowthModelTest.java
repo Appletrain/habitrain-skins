@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -20,6 +21,8 @@ class ChickGrowthModelTest {
             Path.of("src/main/resources/assets/habitrain_skins/models/item/skins/hat");
     private static final Path SUBSTRATE_MODEL =
             Path.of("src/main/resources/assets/habitrain_skins/models/item/chick_growth.json");
+    private static final Path BLOCKS_ATLAS =
+            Path.of("src/main/resources/assets/minecraft/atlases/blocks.json");
     private static final float[] EXPECTED_STAGE_TOPS = {14.24f, 16.64f, 17.36f, 18.53f};
 
     @Test
@@ -77,6 +80,42 @@ class ChickGrowthModelTest {
             assertEquals(-8.0f / 16.0f, capLocal, 1.0e-4f, "Stage " + stage + " bottom anchor");
             assertEquals(-EXPECTED_STAGE_TOPS[stage] / 16.0f, topLocal, 1.0e-4f, "Stage " + stage + " top anchor");
             assertTrue(topLocal < capLocal, "Stage " + stage + " must stand upright above head top");
+        }
+    }
+
+    @Test
+    void blockAtlasFilterPreservesChickGrowthStageTextures() throws Exception {
+        JsonObject atlas = JsonParser.parseString(Files.readString(BLOCKS_ATLAS)).getAsJsonObject();
+        var sources = atlas.getAsJsonArray("sources");
+        assertNotNull(sources, "blocks.json must declare sources");
+
+        for (int stage = 0; stage < ChickGrowthSkin.STAGE_COUNT; stage++) {
+            JsonObject model = JsonParser.parseString(
+                    Files.readString(MODELS_DIR.resolve("chick_growth_stage_" + stage + ".json"))).getAsJsonObject();
+            JsonObject textures = model.getAsJsonObject("textures");
+            assertNotNull(textures, "Stage " + stage + " missing textures");
+            for (var entry : textures.entrySet()) {
+                String texId = entry.getValue().getAsString();
+                if (texId.startsWith("#")) {
+                    continue;
+                }
+                int colon = texId.indexOf(':');
+                String ns = colon >= 0 ? texId.substring(0, colon) : "minecraft";
+                String path = colon >= 0 ? texId.substring(colon + 1) : texId;
+                for (JsonElement sourceElem : sources) {
+                    JsonObject source = sourceElem.getAsJsonObject();
+                    if (!"filter".equals(source.get("type").getAsString())) {
+                        continue;
+                    }
+                    JsonObject pattern = source.getAsJsonObject("pattern");
+                    boolean nsMatch = !pattern.has("namespace")
+                            || Pattern.compile(pattern.get("namespace").getAsString()).matcher(ns).matches();
+                    boolean pathMatch = !pattern.has("path")
+                            || Pattern.compile(pattern.get("path").getAsString()).matcher(path).matches();
+                    assertFalse(nsMatch && pathMatch,
+                            "blocks.json filters out stage " + stage + " texture " + texId + ", causing missingno fallback");
+                }
+            }
         }
     }
 
